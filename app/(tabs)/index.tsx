@@ -7,16 +7,19 @@ import {
   TouchableOpacity,
   TextInput,
   Alert,
-  Animated,
   Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
-import { Colors, Radius, Typography } from '../../constants/theme';
-import { useAppStore, MediaFile, MetadataResult } from '../../store/appStore';
-import { MediaTypeBadge, FileThumb } from '../../components/MediaTypeBadge';
+import { Radius, Typography, ColorPalette } from '../../constants/theme';
+import { useTheme } from '../../hooks/useTheme';
+import { useAppStore, MediaFile } from '../../store/appStore';
+import { FileThumb } from '../../components/MediaTypeBadge';
+import { LogoLockup } from '../../components/LogoMark';
+import { generateMetadata } from '../../lib/generateMetadata';
+import { extractZip } from '../../lib/extractZip';
 
 function uuid() {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -27,52 +30,18 @@ function formatBytes(bytes: number) {
   return (bytes / 1000000).toFixed(1) + ' MB';
 }
 
-// Simulate AI generation
-async function simulateGenerate(
-  files: MediaFile[],
-  onProgress: (n: number) => void
-): Promise<MetadataResult[]> {
-  const results: MetadataResult[] = [];
-  for (let i = 0; i < files.length; i++) {
-    await new Promise((r) => setTimeout(r, 800 + Math.random() * 600));
-    onProgress(Math.round(((i + 1) / files.length) * 100));
-    const f = files[i];
-    results.push({
-      id: uuid(),
-      fileId: f.id,
-      file: f,
-      title: `Professional ${f.type} — ${f.name.replace(/\.[^.]+$/, '').replace(/-/g, ' ')}`,
-      description:
-        'High-quality stock asset ideal for commercial and editorial use. Clean composition with strong visual impact.',
-      category: f.type === 'video' ? 'Footage & Video' : 'Nature & Landscapes',
-      keywords: [
-        'professional',
-        f.type,
-        'stock',
-        'commercial',
-        'high quality',
-        'editorial',
-        'modern',
-        'clean',
-      ],
-      colors: ['#D4853A', '#2C5F3E', '#4A7BAA'],
-      modelRelease: false,
-      propertyRelease: false,
-      score: 75 + Math.floor(Math.random() * 20),
-      platforms: ['Shutterstock', 'Adobe Stock'],
-      createdAt: new Date(),
-      status: 'done',
-    });
-  }
-  return results;
-}
-
 export default function GenerateScreen() {
   const { pendingFiles, addFiles, removeFile, clearPending, addResult, isGenerating, generationProgress, setGenerating, setProgress } =
     useAppStore();
   const [urlText, setUrlText] = useState('');
   const [activeType, setActiveType] = useState<'photo' | 'video' | 'vector'>('photo');
+  const [isExtracting, setIsExtracting] = useState(false);
+  const [extractProgress, setExtractProgress] = useState(0);
+  const [zipName, setZipName] = useState('');
+  const { colors } = useTheme();
+  const styles = React.useMemo(() => createStyles(colors), [colors]);
 
+  // ── Pick images from media library ───────────────────────────
   const pickImage = useCallback(async () => {
     const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (status !== 'granted') {
@@ -100,6 +69,7 @@ export default function GenerateScreen() {
     }
   }, [activeType, addFiles]);
 
+  // ── Pick individual files via document picker ─────────────────
   const pickDocument = useCallback(async () => {
     const res = await DocumentPicker.getDocumentAsync({
       type: ['image/*', 'video/*', 'application/postscript', 'application/illustrator'],
@@ -118,15 +88,78 @@ export default function GenerateScreen() {
     }
   }, [addFiles]);
 
+  // ── Pick and extract ZIP file ─────────────────────────────────
+  const pickZip = useCallback(async () => {
+    if (Platform.OS === 'web') {
+      // Web: use hidden file input for .zip
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.zip,application/zip,application/x-zip-compressed';
+      input.onchange = async (e: any) => {
+        const file: File = e.target.files?.[0];
+        if (!file) return;
+        const uri = URL.createObjectURL(file);
+        setZipName(file.name);
+        setIsExtracting(true);
+        setExtractProgress(0);
+        try {
+          const extracted = await extractZip(uri, setExtractProgress);
+          URL.revokeObjectURL(uri);
+          if (extracted.length === 0) {
+            Alert.alert('No media found', 'The ZIP did not contain any supported image or video files.');
+          } else {
+            addFiles(extracted);
+          }
+        } catch (err: any) {
+          Alert.alert('ZIP error', err?.message ?? 'Failed to extract ZIP.');
+        } finally {
+          setIsExtracting(false);
+          setZipName('');
+        }
+      };
+      input.click();
+    } else {
+      const res = await DocumentPicker.getDocumentAsync({
+        type: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'],
+        multiple: false,
+      });
+      if (res.canceled || !res.assets?.[0]) return;
+      const asset = res.assets[0];
+      if (!asset.name.toLowerCase().endsWith('.zip')) {
+        Alert.alert('Invalid file', 'Please select a .zip file.');
+        return;
+      }
+      setZipName(asset.name);
+      setIsExtracting(true);
+      setExtractProgress(0);
+      try {
+        const extracted = await extractZip(asset.uri, setExtractProgress);
+        if (extracted.length === 0) {
+          Alert.alert('No media found', 'The ZIP did not contain any supported image or video files.');
+        } else {
+          addFiles(extracted);
+        }
+      } catch (err: any) {
+        Alert.alert('ZIP error', err?.message ?? 'Failed to extract ZIP.');
+      } finally {
+        setIsExtracting(false);
+        setZipName('');
+      }
+    }
+  }, [addFiles]);
+
+  // ── Generate metadata for all pending files ───────────────────
   const handleGenerate = useCallback(async () => {
     if (pendingFiles.length === 0) return;
     setGenerating(true);
     setProgress(0);
     try {
-      const results = await simulateGenerate(pendingFiles, setProgress);
+      const results = await generateMetadata(pendingFiles, setProgress);
       results.forEach(addResult);
       clearPending();
       router.push('/history');
+    } catch (e: any) {
+      Alert.alert('Generation failed', e?.message ?? 'Something went wrong. Check your API key and try again.');
     } finally {
       setGenerating(false);
       setProgress(0);
@@ -142,12 +175,7 @@ export default function GenerateScreen() {
       >
         {/* Header */}
         <View style={styles.header}>
-          <View style={styles.logoRow}>
-            <View style={styles.logoMark}>
-              <Text style={styles.logoIcon}>✦</Text>
-            </View>
-            <Text style={styles.logoText}>MetaStock</Text>
-          </View>
+          <LogoLockup size={30} />
           <View style={styles.planBadge}>
             <Text style={styles.planText}>PRO</Text>
           </View>
@@ -182,14 +210,39 @@ export default function GenerateScreen() {
             <Text style={styles.uploadIconText}>↑</Text>
           </View>
           <Text style={styles.uploadTitle}>Drop or tap to upload</Text>
-          <Text style={styles.uploadSub}>JPEG · PNG · SVG · EPS · MP4 · MOV</Text>
-          <TouchableOpacity
-            style={styles.browseBtn}
-            onPress={pickDocument}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.browseBtnText}>Browse files</Text>
-          </TouchableOpacity>
+          <Text style={styles.uploadSub}>JPEG · PNG · SVG · EPS · MP4 · MOV · ZIP</Text>
+
+          {/* ZIP extraction progress */}
+          {isExtracting && (
+            <View style={styles.extractProgress}>
+              <Text style={styles.extractProgressText} numberOfLines={1}>
+                Extracting {zipName}…  {extractProgress}%
+              </Text>
+              <View style={styles.extractBarBg}>
+                <View style={[styles.extractBarFill, { width: `${extractProgress}%` as any }]} />
+              </View>
+            </View>
+          )}
+
+          {/* Action buttons */}
+          {!isExtracting && (
+            <View style={styles.uploadBtnRow}>
+              <TouchableOpacity
+                style={styles.browseBtn}
+                onPress={pickDocument}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.browseBtnText}>Browse files</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.browseBtn, styles.zipBtn]}
+                onPress={pickZip}
+                activeOpacity={0.8}
+              >
+                <Text style={styles.zipBtnText}>⊞  Upload .zip</Text>
+              </TouchableOpacity>
+            </View>
+          )}
         </TouchableOpacity>
 
         {/* URL input */}
@@ -201,7 +254,7 @@ export default function GenerateScreen() {
               value={urlText}
               onChangeText={setUrlText}
               placeholder="https://example.com/image.jpg"
-              placeholderTextColor={Colors.textTertiary}
+              placeholderTextColor={colors.textTertiary}
               autoCapitalize="none"
               autoCorrect={false}
             />
@@ -230,11 +283,20 @@ export default function GenerateScreen() {
         {pendingFiles.length > 0 && (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>{pendingFiles.length} file{pendingFiles.length > 1 ? 's' : ''} ready</Text>
+              <Text style={styles.sectionTitle}>
+                {pendingFiles.length} file{pendingFiles.length > 1 ? 's' : ''} ready
+                {'  '}
+                <Text style={styles.sectionSub}>
+                  ({pendingFiles.reduce((s, f) => s + f.size, 0) > 0
+                    ? formatBytes(pendingFiles.reduce((s, f) => s + f.size, 0))
+                    : 'unknown size'})
+                </Text>
+              </Text>
               <TouchableOpacity onPress={clearPending}>
                 <Text style={styles.clearText}>Clear all</Text>
               </TouchableOpacity>
             </View>
+
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.thumbRow}>
               {pendingFiles.map((f) => (
                 <FileThumb
@@ -245,13 +307,15 @@ export default function GenerateScreen() {
               ))}
             </ScrollView>
 
-            {/* Generate button */}
+            {/* Generate button / progress */}
             {isGenerating ? (
               <View style={styles.progressWrap}>
                 <View style={styles.progressBarBg}>
                   <View style={[styles.progressBarFill, { width: `${generationProgress}%` as any }]} />
                 </View>
-                <Text style={styles.progressText}>Analysing with AI… {generationProgress}%</Text>
+                <Text style={styles.progressText}>
+                  Analysing with AI… {generationProgress}%
+                </Text>
               </View>
             ) : (
               <TouchableOpacity
@@ -260,7 +324,7 @@ export default function GenerateScreen() {
                 activeOpacity={0.85}
               >
                 <Text style={styles.generateBtnText}>
-                  ✦  Generate metadata for {pendingFiles.length} file{pendingFiles.length > 1 ? 's' : ''}
+                  ✦{'  '}Generate metadata for {pendingFiles.length} file{pendingFiles.length > 1 ? 's' : ''}
                 </Text>
               </TouchableOpacity>
             )}
@@ -274,7 +338,7 @@ export default function GenerateScreen() {
             'Use high-resolution originals (min. 4MP for photos)',
             'Ensure good lighting and sharp focus',
             'For vectors, upload original EPS or AI files',
-            'Add model/property release info after generation',
+            'ZIP files are auto-extracted — works great for bulk batches',
           ].map((tip, i) => (
             <View key={i} style={styles.tipRow}>
               <Text style={styles.tipBullet}>◆</Text>
@@ -287,75 +351,84 @@ export default function GenerateScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
-  scroll: { flex: 1 },
-  content: { padding: 20, paddingBottom: 40 },
+function createStyles(c: ColorPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    scroll: { flex: 1 },
+    content: { padding: 20, paddingBottom: 40 },
 
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 },
-  logoRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  logoMark: { width: 32, height: 32, borderRadius: Radius.md, backgroundColor: Colors.violet, alignItems: 'center', justifyContent: 'center' },
-  logoIcon: { fontSize: 14, color: '#fff' },
-  logoText: { fontSize: 16, fontFamily: Typography.displayItalic, color: Colors.textPrimary },
-  planBadge: { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: Colors.violetBg, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.violetDim },
-  planText: { fontSize: 10, fontFamily: Typography.bodyMedium, color: Colors.violetLight, letterSpacing: 1 },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 28 },
+    planBadge: { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: c.violetBg, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.violetDim },
+    planText: { fontSize: 10, fontFamily: Typography.bodyMedium, color: c.violetLight, letterSpacing: 1 },
 
-  pageTitle: { fontSize: 38, fontFamily: Typography.displayItalic, color: Colors.textPrimary, lineHeight: 44, marginBottom: 6 },
-  pageSub: { fontSize: 14, fontFamily: Typography.body, color: Colors.textSecondary, marginBottom: 24 },
+    pageTitle: { fontSize: 38, fontFamily: Typography.displayItalic, color: c.textPrimary, lineHeight: 44, marginBottom: 6 },
+    pageSub: { fontSize: 14, fontFamily: Typography.body, color: c.textSecondary, marginBottom: 24 },
 
-  typeRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
-  typeChip: { flex: 1, paddingVertical: 9, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.border, alignItems: 'center' },
-  typeChipActive: { backgroundColor: Colors.violetBg, borderColor: Colors.violetDim },
-  typeChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.textTertiary },
-  typeChipTextActive: { color: Colors.violetLight },
+    typeRow: { flexDirection: 'row', gap: 8, marginBottom: 16 },
+    typeChip: { flex: 1, paddingVertical: 9, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border, alignItems: 'center' },
+    typeChipActive: { backgroundColor: c.violetBg, borderColor: c.violetDim },
+    typeChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textTertiary },
+    typeChipTextActive: { color: c.violetLight },
 
-  uploadZone: {
-    borderWidth: 1.5,
-    borderStyle: 'dashed',
-    borderColor: Colors.border,
-    borderRadius: Radius.lg,
-    padding: 32,
-    alignItems: 'center',
-    backgroundColor: Colors.surface,
-    marginBottom: 16,
-  },
-  uploadIconWrap: { width: 52, height: 52, borderRadius: Radius.md, backgroundColor: Colors.violetBg, borderWidth: 0.5, borderColor: Colors.violetDim, alignItems: 'center', justifyContent: 'center', marginBottom: 14 },
-  uploadIconText: { fontSize: 22, color: Colors.violet },
-  uploadTitle: { fontSize: 16, fontFamily: Typography.bodyMedium, color: Colors.textPrimary, marginBottom: 4 },
-  uploadSub: { fontSize: 12, fontFamily: Typography.body, color: Colors.textTertiary, marginBottom: 16 },
-  browseBtn: { paddingHorizontal: 20, paddingVertical: 9, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.violet, backgroundColor: Colors.violetBg },
-  browseBtnText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.violetLight },
+    uploadZone: {
+      borderWidth: 1.5,
+      borderStyle: 'dashed',
+      borderColor: c.border,
+      borderRadius: Radius.lg,
+      padding: 28,
+      alignItems: 'center',
+      backgroundColor: c.surface,
+      marginBottom: 16,
+      gap: 4,
+    },
+    uploadIconWrap: { width: 52, height: 52, borderRadius: Radius.md, backgroundColor: c.violetBg, borderWidth: 0.5, borderColor: c.violetDim, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
+    uploadIconText: { fontSize: 22, color: c.violet },
+    uploadTitle: { fontSize: 16, fontFamily: Typography.bodyMedium, color: c.textPrimary, marginBottom: 2 },
+    uploadSub: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, marginBottom: 12 },
 
-  urlRow: { marginBottom: 24 },
-  urlDivider: { alignItems: 'center', marginBottom: 10 },
-  urlDividerText: { fontSize: 12, color: Colors.textTertiary, fontFamily: Typography.body },
-  urlInputRow: { flexDirection: 'row', gap: 8 },
-  urlInput: { flex: 1, height: 42, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surface, color: Colors.textPrimary, paddingHorizontal: 12, fontSize: 13, fontFamily: Typography.body },
-  fetchBtn: { height: 42, paddingHorizontal: 18, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surface, alignItems: 'center', justifyContent: 'center' },
-  fetchBtnText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
+    extractProgress: { width: '100%', gap: 6, marginVertical: 8 },
+    extractProgressText: { fontSize: 12, fontFamily: Typography.body, color: c.textSecondary, textAlign: 'center' },
+    extractBarBg: { height: 3, borderRadius: 2, backgroundColor: c.border, overflow: 'hidden', width: '100%' },
+    extractBarFill: { height: '100%', borderRadius: 2, backgroundColor: c.violet },
 
-  section: { marginBottom: 24 },
-  sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
-  sectionTitle: { fontSize: 14, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
-  clearText: { fontSize: 12, fontFamily: Typography.body, color: Colors.textTertiary },
-  thumbRow: { marginBottom: 16 },
+    uploadBtnRow: { flexDirection: 'row', gap: 10, marginTop: 4 },
+    browseBtn: { paddingHorizontal: 18, paddingVertical: 9, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.violet, backgroundColor: c.violetBg },
+    browseBtnText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.violetLight },
+    zipBtn: { borderColor: c.border, backgroundColor: c.surfaceHigh },
+    zipBtnText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textSecondary },
 
-  progressWrap: { gap: 8 },
-  progressBarBg: { height: 4, borderRadius: 2, backgroundColor: Colors.border, overflow: 'hidden' },
-  progressBarFill: { height: '100%', borderRadius: 2, backgroundColor: Colors.violet },
-  progressText: { fontSize: 12, fontFamily: Typography.body, color: Colors.textSecondary, textAlign: 'center' },
+    urlRow: { marginBottom: 24 },
+    urlDivider: { alignItems: 'center', marginBottom: 10 },
+    urlDividerText: { fontSize: 12, color: c.textTertiary, fontFamily: Typography.body },
+    urlInputRow: { flexDirection: 'row', gap: 8 },
+    urlInput: { flex: 1, height: 42, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surface, color: c.textPrimary, paddingHorizontal: 12, fontSize: 13, fontFamily: Typography.body },
+    fetchBtn: { height: 42, paddingHorizontal: 18, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surface, alignItems: 'center', justifyContent: 'center' },
+    fetchBtnText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textPrimary },
 
-  generateBtn: {
-    backgroundColor: Colors.violet,
-    borderRadius: Radius.lg,
-    paddingVertical: 16,
-    alignItems: 'center',
-  },
-  generateBtnText: { fontSize: 15, fontFamily: Typography.bodyMedium, color: '#fff' },
+    section: { marginBottom: 24 },
+    sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+    sectionTitle: { fontSize: 14, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    sectionSub: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary },
+    clearText: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary },
+    thumbRow: { marginBottom: 16 },
 
-  tipsCard: { backgroundColor: Colors.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: Colors.border, padding: 16, gap: 10 },
-  tipsTitle: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.textSecondary, marginBottom: 4 },
-  tipRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
-  tipBullet: { fontSize: 8, color: Colors.violet, marginTop: 5 },
-  tipText: { flex: 1, fontSize: 13, fontFamily: Typography.body, color: Colors.textTertiary, lineHeight: 18 },
-});
+    progressWrap: { gap: 8 },
+    progressBarBg: { height: 4, borderRadius: 2, backgroundColor: c.border, overflow: 'hidden' },
+    progressBarFill: { height: '100%', borderRadius: 2, backgroundColor: c.violet },
+    progressText: { fontSize: 12, fontFamily: Typography.body, color: c.textSecondary, textAlign: 'center' },
+
+    generateBtn: {
+      backgroundColor: c.violet,
+      borderRadius: Radius.lg,
+      paddingVertical: 16,
+      alignItems: 'center',
+    },
+    generateBtnText: { fontSize: 15, fontFamily: Typography.bodyMedium, color: '#fff' },
+
+    tipsCard: { backgroundColor: c.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.border, padding: 16, gap: 10 },
+    tipsTitle: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textSecondary, marginBottom: 4 },
+    tipRow: { flexDirection: 'row', gap: 8, alignItems: 'flex-start' },
+    tipBullet: { fontSize: 8, color: c.violet, marginTop: 5 },
+    tipText: { flex: 1, fontSize: 13, fontFamily: Typography.body, color: c.textTertiary, lineHeight: 18 },
+  });
+}

@@ -12,28 +12,14 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system';
-import { Colors, Radius, Typography } from '../../constants/theme';
+import { Radius, Typography, ColorPalette } from '../../constants/theme';
+import { useTheme } from '../../hooks/useTheme';
 import { useAppStore, MetadataResult } from '../../store/appStore';
+import { useSettingsStore } from '../../store/settingsStore';
 import { MediaTypeBadge, ScorePill, StatusBadge } from '../../components/MediaTypeBadge';
+import { generateAdobeCSV, generateShutterstockCSV } from '../../lib/exportCsv';
 
-function generateCSV(rows: MetadataResult[]): string {
-  const headers = ['Filename', 'Title', 'Description', 'Category', 'Keywords', 'ModelRelease', 'PropertyRelease', 'Score', 'Platforms'];
-  const lines = rows.map((r) => [
-    r.file.name,
-    `"${r.title.replace(/"/g, '""')}"`,
-    `"${r.description.replace(/"/g, '""')}"`,
-    `"${r.category.replace(/"/g, '""')}"`,
-    `"${r.keywords.join('; ')}"`,
-    r.modelRelease ? 'Yes' : 'No',
-    r.propertyRelease ? 'Yes' : 'No',
-    String(r.score),
-    `"${r.platforms.join('; ')}"`,
-  ].join(','));
-  return [headers.join(','), ...lines].join('\n');
-}
-
-async function downloadCSV(rows: MetadataResult[], filename: string) {
-  const csv = generateCSV(rows);
+async function triggerDownload(csv: string, filename: string) {
   if (Platform.OS === 'web') {
     const blob = new (window as any).Blob([csv], { type: 'text/csv' });
     const url = (window as any).URL.createObjectURL(blob);
@@ -49,6 +35,13 @@ async function downloadCSV(rows: MetadataResult[], filename: string) {
     await FileSystem.writeAsStringAsync(path, csv, { encoding: FileSystem.EncodingType.UTF8 });
     Alert.alert('Export saved', `File saved to:\n${path}`);
   }
+}
+
+function downloadCSV(rows: MetadataResult[]) {
+  const { csvPlatform } = useSettingsStore.getState();
+  const platform = csvPlatform ?? 'shutterstock';
+  const csv = platform === 'adobe' ? generateAdobeCSV(rows) : generateShutterstockCSV(rows);
+  triggerDownload(csv, `metastock-${platform}.csv`);
 }
 
 type Filter = 'all' | 'photo' | 'video' | 'vector' | 'png';
@@ -67,7 +60,8 @@ function formatBytes(bytes: number) {
   return (bytes / 1000000).toFixed(1) + ' MB';
 }
 
-function ResultCard({ item }: { item: MetadataResult }) {
+function ResultCard({ item, styles }: { item: MetadataResult; styles: ReturnType<typeof createStyles> }) {
+  const { colors } = useTheme();
   return (
     <TouchableOpacity
       style={styles.card}
@@ -75,7 +69,7 @@ function ResultCard({ item }: { item: MetadataResult }) {
       activeOpacity={0.75}
     >
       <View style={styles.cardLeft}>
-        <View style={[styles.thumbBox, { backgroundColor: Colors.surfaceHigh }]}>
+        <View style={[styles.thumbBox, { backgroundColor: colors.surfaceHigh }]}>
           <Text style={styles.thumbEmoji}>
             {item.file.type === 'video' ? '▶' : item.file.type === 'vector' ? '◈' : '◉'}
           </Text>
@@ -107,6 +101,8 @@ export default function HistoryScreen() {
   const { results } = useAppStore();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
 
   const filtered = useMemo(() => {
     return results.filter((r) => {
@@ -136,7 +132,7 @@ export default function HistoryScreen() {
         <TouchableOpacity
           style={styles.exportBtn}
           activeOpacity={0.8}
-          onPress={() => downloadCSV(filtered, 'metastock-export.csv')}
+          onPress={() => downloadCSV(filtered)}
         >
           <Text style={styles.exportBtnText}>Export CSV</Text>
         </TouchableOpacity>
@@ -168,7 +164,7 @@ export default function HistoryScreen() {
           value={search}
           onChangeText={setSearch}
           placeholder="Search files, keywords, category…"
-          placeholderTextColor={Colors.textTertiary}
+          placeholderTextColor={colors.textTertiary}
           autoCapitalize="none"
           autoCorrect={false}
         />
@@ -194,7 +190,7 @@ export default function HistoryScreen() {
       <FlatList
         data={filtered}
         keyExtractor={(item) => item.id}
-        renderItem={({ item }) => <ResultCard item={item} />}
+        renderItem={({ item }) => <ResultCard item={item} styles={styles} />}
         contentContainerStyle={styles.listContent}
         showsVerticalScrollIndicator={false}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
@@ -210,47 +206,49 @@ export default function HistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 },
-  title: { fontSize: 28, fontFamily: Typography.displayItalic, color: Colors.textPrimary },
-  exportBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surface },
-  exportBtnText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.textSecondary },
+function createStyles(c: ColorPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, paddingTop: 8, paddingBottom: 16 },
+    title: { fontSize: 28, fontFamily: Typography.displayItalic, color: c.textPrimary },
+    exportBtn: { paddingHorizontal: 14, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surface },
+    exportBtnText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textSecondary },
 
-  statsRow: { flexDirection: 'row', marginHorizontal: 20, marginBottom: 16, backgroundColor: Colors.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: Colors.border, padding: 16 },
-  statItem: { flex: 1, alignItems: 'center', gap: 2 },
-  statNum: { fontSize: 22, fontFamily: Typography.display, color: Colors.textPrimary },
-  statLabel: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary },
-  statDivider: { width: 0.5, backgroundColor: Colors.border, marginVertical: 4 },
+    statsRow: { flexDirection: 'row', marginHorizontal: 20, marginBottom: 16, backgroundColor: c.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.border, padding: 16 },
+    statItem: { flex: 1, alignItems: 'center', gap: 2 },
+    statNum: { fontSize: 22, fontFamily: Typography.display, color: c.textPrimary },
+    statLabel: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
+    statDivider: { width: 0.5, backgroundColor: c.border, marginVertical: 4 },
 
-  searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 10, height: 42, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surface, paddingHorizontal: 12 },
-  searchIcon: { fontSize: 18, color: Colors.textTertiary },
-  searchInput: { flex: 1, fontSize: 13, fontFamily: Typography.body, color: Colors.textPrimary },
+    searchWrap: { flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 20, marginBottom: 10, height: 42, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surface, paddingHorizontal: 12 },
+    searchIcon: { fontSize: 18, color: c.textTertiary },
+    searchInput: { flex: 1, fontSize: 13, fontFamily: Typography.body, color: c.textPrimary },
 
-  filterRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 20, marginBottom: 12 },
-  filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.border },
-  filterChipActive: { backgroundColor: Colors.violetBg, borderColor: Colors.violetDim },
-  filterChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.textTertiary },
-  filterChipTextActive: { color: Colors.violetLight },
+    filterRow: { flexDirection: 'row', gap: 6, paddingHorizontal: 20, marginBottom: 12 },
+    filterChip: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border },
+    filterChipActive: { backgroundColor: c.violetBg, borderColor: c.violetDim },
+    filterChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textTertiary },
+    filterChipTextActive: { color: c.violetLight },
 
-  listContent: { paddingHorizontal: 20, paddingBottom: 40 },
-  separator: { height: 8 },
+    listContent: { paddingHorizontal: 20, paddingBottom: 40 },
+    separator: { height: 8 },
 
-  card: { backgroundColor: Colors.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: Colors.border, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center' },
-  cardLeft: {},
-  thumbBox: { width: 48, height: 48, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
-  thumbEmoji: { fontSize: 18, color: Colors.textSecondary },
-  cardMid: { flex: 1, gap: 4 },
-  cardName: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
-  cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  cardKeywords: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary },
-  cardSize: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary },
-  cardCategory: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary },
-  cardRight: { alignItems: 'flex-end', gap: 5 },
-  cardDate: { fontSize: 10, fontFamily: Typography.body, color: Colors.textTertiary },
+    card: { backgroundColor: c.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.border, padding: 12, flexDirection: 'row', gap: 12, alignItems: 'center' },
+    cardLeft: {},
+    thumbBox: { width: 48, height: 48, borderRadius: Radius.md, alignItems: 'center', justifyContent: 'center' },
+    thumbEmoji: { fontSize: 18, color: c.textSecondary },
+    cardMid: { flex: 1, gap: 4 },
+    cardName: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    cardMeta: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    cardKeywords: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
+    cardSize: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
+    cardCategory: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
+    cardRight: { alignItems: 'flex-end', gap: 5 },
+    cardDate: { fontSize: 10, fontFamily: Typography.body, color: c.textTertiary },
 
-  empty: { paddingVertical: 60, alignItems: 'center', gap: 8 },
-  emptyIcon: { fontSize: 36, color: Colors.textTertiary },
-  emptyText: { fontSize: 16, fontFamily: Typography.bodyMedium, color: Colors.textSecondary },
-  emptySubtext: { fontSize: 13, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'center' },
-});
+    empty: { paddingVertical: 60, alignItems: 'center', gap: 8 },
+    emptyIcon: { fontSize: 36, color: c.textTertiary },
+    emptyText: { fontSize: 16, fontFamily: Typography.bodyMedium, color: c.textSecondary },
+    emptySubtext: { fontSize: 13, fontFamily: Typography.body, color: c.textTertiary, textAlign: 'center' },
+  });
+}

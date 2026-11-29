@@ -11,7 +11,9 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as WebBrowser from 'expo-web-browser';
 import { supabase } from '../lib/supabase';
-import { Colors, Radius, Typography } from '../constants/theme';
+import { Radius, Typography, ColorPalette } from '../constants/theme';
+import { useTheme } from '../hooks/useTheme';
+import { LogoMark } from '../components/LogoMark';
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -24,6 +26,8 @@ function getRedirectUrl() {
 
 export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
+  const { colors } = useTheme();
+  const styles = React.useMemo(() => createStyles(colors), [colors]);
 
   const signInWithGoogle = async () => {
     setLoading(true);
@@ -62,7 +66,8 @@ export default function LoginScreen() {
       <View style={styles.container}>
 
         <View style={styles.hero}>
-          <Text style={styles.logo}>MetaStock</Text>
+          <LogoMark size={72} />
+          <Text style={styles.logo}>metastock</Text>
           <Text style={styles.tagline}>AI-powered metadata for stock creators</Text>
         </View>
 
@@ -77,7 +82,7 @@ export default function LoginScreen() {
             disabled={loading}
           >
             {loading ? (
-              <ActivityIndicator color={Colors.textPrimary} size="small" />
+              <ActivityIndicator color={colors.textPrimary} size="small" />
             ) : (
               <>
                 <Text style={styles.googleIcon}>G</Text>
@@ -93,40 +98,42 @@ export default function LoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.bg },
-  container: { flex: 1, paddingHorizontal: 28, justifyContent: 'center', gap: 20 },
+function createStyles(c: ColorPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.bg },
+    container: { flex: 1, paddingHorizontal: 28, justifyContent: 'center', gap: 20 },
 
-  hero: { alignItems: 'center', gap: 8, marginBottom: 12 },
-  logo: { fontSize: 48, fontFamily: Typography.displayItalic, color: Colors.textPrimary },
-  tagline: { fontSize: 14, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'center', lineHeight: 20 },
+    hero: { alignItems: 'center', gap: 8, marginBottom: 12 },
+    logo: { fontSize: 30, fontFamily: Typography.bodyMedium, color: c.textPrimary, marginTop: 6, letterSpacing: -0.5 },
+    tagline: { fontSize: 14, fontFamily: Typography.body, color: c.textTertiary, textAlign: 'center', lineHeight: 20 },
 
-  card: {
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.xl,
-    borderWidth: 0.5,
-    borderColor: Colors.border,
-    padding: 24,
-    gap: 16,
-  },
-  cardTitle: { fontSize: 18, fontFamily: Typography.bodyMedium, color: Colors.textPrimary, textAlign: 'center' },
-  cardSub: { fontSize: 13, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'center' },
+    card: {
+      backgroundColor: c.surface,
+      borderRadius: Radius.xl,
+      borderWidth: 0.5,
+      borderColor: c.border,
+      padding: 24,
+      gap: 16,
+    },
+    cardTitle: { fontSize: 18, fontFamily: Typography.bodyMedium, color: c.textPrimary, textAlign: 'center' },
+    cardSub: { fontSize: 13, fontFamily: Typography.body, color: c.textTertiary, textAlign: 'center' },
 
-  googleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    backgroundColor: Colors.surfaceHigh,
-    borderRadius: Radius.lg,
-    borderWidth: 0.5,
-    borderColor: Colors.border,
-    paddingVertical: 14,
-    marginTop: 4,
-  },
-  googleBtnDisabled: { opacity: 0.6 },
-  googleIcon: { fontSize: 17, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
-  googleBtnText: { fontSize: 15, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
+    googleBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      backgroundColor: c.surfaceHigh,
+      borderRadius: Radius.lg,
+      borderWidth: 0.5,
+      borderColor: c.border,
+      paddingVertical: 14,
+      marginTop: 4,
+    },
+    googleBtnDisabled: { opacity: 0.6 },
+    googleIcon: { fontSize: 17, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    googleBtnText: { fontSize: 15, fontFamily: Typography.bodyMedium, color: c.textPrimary },
 
-  terms: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'center' },
-});
+    terms: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, textAlign: 'center' },
+  });
+}

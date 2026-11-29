@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <!-- Purple rounded square — matches LogoMark borderRadius: size * 0.265 -->
+  <rect width="100" height="100" rx="26.5" fill="#5B52D8"/>
+
+  <!-- Teal sparkle — top-right, matches: top: size*0.09, right: size*0.1, fontSize: size*0.21 -->
+  <text
+    x="80" y="20"
+    font-size="21"
+    font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif"
+    font-weight="500"
+    fill="#2ECFB0"
+    text-anchor="middle"
+    dominant-baseline="middle"
+  >✦</text>
+
+  <!-- White "m" — centered, matches: fontSize: size*0.57, marginTop: size*0.02 -->
+  <text
+    x="50" y="54"
+    font-size="58"
+    font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif"
+    font-weight="500"
+    fill="#ffffff"
+    text-anchor="middle"
+    dominant-baseline="middle"
+  >m</text>
+</svg>

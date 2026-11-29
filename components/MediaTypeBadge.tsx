@@ -1,96 +1,85 @@
 import React from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
-import { Colors, Radius, Typography } from '../constants/theme';
+import { Radius, Typography, ColorPalette } from '../constants/theme';
+import { useTheme } from '../hooks/useTheme';
 import { MediaFile } from '../store/appStore';
 
 // ── MediaTypeBadge ───────────────────────────────────────────
-const TYPE_CONFIG = {
-  photo: { label: 'Photo', bg: Colors.violetBg, text: '#A89EF0', border: Colors.violetDim },
-  video: { label: 'Video', bg: Colors.greenBg, text: Colors.green, border: Colors.greenDim },
-  vector: { label: 'Vector', bg: Colors.amberBg, text: Colors.amber, border: Colors.amberDim },
-  png: { label: 'PNG', bg: '#1E1208', text: '#F97316', border: '#7C3A0E' },
-};
+function getTypeConfig(c: ColorPalette) {
+  return {
+    photo:  { label: 'Photo',  bg: c.violetBg,  text: c.violetLight, border: c.violetDim },
+    video:  { label: 'Video',  bg: c.greenBg,   text: c.green,       border: c.greenDim  },
+    vector: { label: 'Vector', bg: c.amberBg,   text: c.amber,       border: c.amberDim  },
+    png:    { label: 'PNG',    bg: c.amberBg,   text: c.png,         border: c.amberDim  },
+  };
+}
 
-export function MediaTypeBadge({ type }: { type: keyof typeof TYPE_CONFIG }) {
-  const cfg = TYPE_CONFIG[type] ?? TYPE_CONFIG.photo;
+export function MediaTypeBadge({ type }: { type: 'photo' | 'video' | 'vector' | 'png' }) {
+  const { colors } = useTheme();
+  const cfg = getTypeConfig(colors)[type] ?? getTypeConfig(colors).photo;
   return (
-    <View style={[badgeStyles.wrap, { backgroundColor: cfg.bg, borderColor: cfg.border }]}>
-      <Text style={[badgeStyles.text, { color: cfg.text }]}>{cfg.label}</Text>
+    <View style={[{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: Radius.full, borderWidth: 0.5, backgroundColor: cfg.bg, borderColor: cfg.border }]}>
+      <Text style={[{ fontSize: 10, fontFamily: Typography.bodyMedium, color: cfg.text }]}>{cfg.label}</Text>
     </View>
   );
 }
-
-const badgeStyles = StyleSheet.create({
-  wrap: { paddingHorizontal: 7, paddingVertical: 3, borderRadius: Radius.full, borderWidth: 0.5 },
-  text: { fontSize: 10, fontFamily: Typography.bodyMedium },
-});
 
 // ── ScorePill ────────────────────────────────────────────────
 export function ScorePill({ score }: { score: number }) {
-  const color = score >= 85 ? Colors.green : score >= 65 ? Colors.amber : Colors.red;
-  const bg = score >= 85 ? Colors.greenBg : score >= 65 ? Colors.amberBg : Colors.redBg;
+  const { colors } = useTheme();
+  const color = score >= 85 ? colors.green : score >= 65 ? colors.amber : colors.red;
+  const bg    = score >= 85 ? colors.greenBg : score >= 65 ? colors.amberBg : colors.redBg;
   return (
-    <View style={[pillStyles.wrap, { backgroundColor: bg }]}>
-      <View style={[pillStyles.dot, { backgroundColor: color }]} />
-      <Text style={[pillStyles.text, { color }]}>{score}%</Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full, backgroundColor: bg }}>
+      <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: color }} />
+      <Text style={{ fontSize: 11, fontFamily: Typography.bodyMedium, color }}>{score}%</Text>
     </View>
   );
 }
-
-const pillStyles = StyleSheet.create({
-  wrap: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full },
-  dot: { width: 5, height: 5, borderRadius: 3 },
-  text: { fontSize: 11, fontFamily: Typography.bodyMedium },
-});
 
 // ── StatusBadge ───────────────────────────────────────────────
-const STATUS_CONFIG = {
-  idle: { label: 'Idle', color: Colors.textTertiary, bg: Colors.surfaceHigh },
-  processing: { label: 'Processing', color: Colors.amber, bg: Colors.amberBg },
-  done: { label: 'Done', color: Colors.green, bg: Colors.greenBg },
-  error: { label: 'Error', color: Colors.red, bg: Colors.redBg },
-};
+function getStatusConfig(c: ColorPalette) {
+  return {
+    idle:       { label: 'Idle',       color: c.textTertiary, bg: c.surfaceHigh },
+    processing: { label: 'Processing', color: c.amber,        bg: c.amberBg    },
+    done:       { label: 'Done',       color: c.green,        bg: c.greenBg    },
+    error:      { label: 'Error',      color: c.red,          bg: c.redBg      },
+  };
+}
 
-export function StatusBadge({ status }: { status: keyof typeof STATUS_CONFIG }) {
-  const cfg = STATUS_CONFIG[status] ?? STATUS_CONFIG.idle;
+export function StatusBadge({ status }: { status: 'idle' | 'processing' | 'done' | 'error' }) {
+  const { colors } = useTheme();
+  const cfg = getStatusConfig(colors)[status] ?? getStatusConfig(colors).idle;
   return (
-    <View style={[statusStyles.wrap, { backgroundColor: cfg.bg }]}>
-      <Text style={[statusStyles.text, { color: cfg.color }]}>{cfg.label}</Text>
+    <View style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full, backgroundColor: cfg.bg }}>
+      <Text style={{ fontSize: 10, fontFamily: Typography.bodyMedium, color: cfg.color }}>{cfg.label}</Text>
     </View>
   );
 }
-
-const statusStyles = StyleSheet.create({
-  wrap: { paddingHorizontal: 8, paddingVertical: 3, borderRadius: Radius.full },
-  text: { fontSize: 10, fontFamily: Typography.bodyMedium },
-});
 
 // ── FileThumb ─────────────────────────────────────────────────
 export function FileThumb({ file, onRemove }: { file: MediaFile; onRemove: () => void }) {
+  const { colors } = useTheme();
   const typeIcons: Record<string, string> = { photo: '◉', video: '▶', vector: '◈', png: '◻' };
   return (
-    <View style={thumbStyles.wrap}>
-      <View style={thumbStyles.box}>
+    <View style={{ width: 72, marginRight: 10, alignItems: 'center', gap: 5 }}>
+      <View style={{ width: 72, height: 72, borderRadius: Radius.md, backgroundColor: colors.surfaceHigh, borderWidth: 0.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
         {file.uri && file.uri.startsWith('file://') ? (
-          <Image source={{ uri: file.uri }} style={thumbStyles.image} resizeMode="cover" />
+          <Image source={{ uri: file.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
         ) : (
-          <Text style={thumbStyles.icon}>{typeIcons[file.type] ?? '◉'}</Text>
+          <Text style={{ fontSize: 22, color: colors.textSecondary }}>{typeIcons[file.type] ?? '◉'}</Text>
         )}
-        <TouchableOpacity style={thumbStyles.removeBtn} onPress={onRemove} activeOpacity={0.7}>
-          <Text style={thumbStyles.removeX}>×</Text>
+        <TouchableOpacity
+          style={{ position: 'absolute', top: 4, right: 4, width: 18, height: 18, borderRadius: 9, backgroundColor: colors.red, alignItems: 'center', justifyContent: 'center' }}
+          onPress={onRemove}
+          activeOpacity={0.7}
+        >
+          <Text style={{ fontSize: 12, color: '#fff', lineHeight: 16 }}>×</Text>
         </TouchableOpacity>
       </View>
-      <Text style={thumbStyles.name} numberOfLines={1}>{file.name.replace(/\.[^.]+$/, '')}</Text>
+      <Text style={{ fontSize: 10, fontFamily: Typography.body, color: colors.textTertiary, textAlign: 'center' }} numberOfLines={1}>
+        {file.name.replace(/\.[^.]+$/, '')}
+      </Text>
     </View>
   );
 }
-
-const thumbStyles = StyleSheet.create({
-  wrap: { width: 72, marginRight: 10, alignItems: 'center', gap: 5 },
-  box: { width: 72, height: 72, borderRadius: Radius.md, backgroundColor: Colors.surfaceHigh, borderWidth: 0.5, borderColor: Colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  image: { width: '100%', height: '100%' },
-  icon: { fontSize: 22, color: Colors.textSecondary },
-  removeBtn: { position: 'absolute', top: 4, right: 4, width: 18, height: 18, borderRadius: 9, backgroundColor: Colors.red, alignItems: 'center', justifyContent: 'center' },
-  removeX: { fontSize: 12, color: '#fff', lineHeight: 16 },
-  name: { fontSize: 10, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'center' },
-});

@@ -13,25 +13,15 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useLocalSearchParams, router } from 'expo-router';
 import * as Clipboard from 'expo-clipboard';
 import * as FileSystem from 'expo-file-system';
-import { Colors, Radius, Typography } from '../../constants/theme';
+import { Radius, Typography, ColorPalette } from '../../constants/theme';
+import { useTheme } from '../../hooks/useTheme';
 import { useAppStore, MetadataResult } from '../../store/appStore';
+import { useSettingsStore } from '../../store/settingsStore';
 import { ScorePill, MediaTypeBadge } from '../../components/MediaTypeBadge';
+import { generateCSVForPlatform, platformToSlug } from '../../lib/exportCsv';
+import { zipSync, strToU8 } from 'fflate';
 
-async function exportSingleCSV(r: MetadataResult) {
-  const headers = ['Filename', 'Title', 'Description', 'Category', 'Keywords', 'ModelRelease', 'PropertyRelease', 'Score', 'Platforms'];
-  const row = [
-    r.file.name,
-    `"${r.title.replace(/"/g, '""')}"`,
-    `"${r.description.replace(/"/g, '""')}"`,
-    `"${r.category.replace(/"/g, '""')}"`,
-    `"${r.keywords.join('; ')}"`,
-    r.modelRelease ? 'Yes' : 'No',
-    r.propertyRelease ? 'Yes' : 'No',
-    String(r.score),
-    `"${r.platforms.join('; ')}"`,
-  ].join(',');
-  const csv = [headers.join(','), row].join('\n');
-  const filename = r.file.name.replace(/\.[^.]+$/, '') + '-metadata.csv';
+async function triggerDownload(csv: string, filename: string) {
   if (Platform.OS === 'web') {
     const blob = new (window as any).Blob([csv], { type: 'text/csv' });
     const url = (window as any).URL.createObjectURL(blob);
@@ -49,12 +39,54 @@ async function exportSingleCSV(r: MetadataResult) {
   }
 }
 
-const PLATFORMS = ['Shutterstock', 'Adobe Stock', 'Getty Images', 'Alamy', 'Dreamstime', 'Pond5'];
+async function exportSingleCSV(r: MetadataResult, platforms: string[]) {
+  const base = r.file.name.replace(/\.[^.]+$/, '');
+  const targets = platforms.length > 0 ? platforms : ['Shutterstock'];
+
+  if (targets.length === 1) {
+    const csv = generateCSVForPlatform([r], targets[0]);
+    await triggerDownload(csv, `${base}-${platformToSlug(targets[0])}.csv`);
+    return;
+  }
+
+  // Multiple platforms → ZIP
+  if (Platform.OS === 'web') {
+    const zipFiles: Record<string, Uint8Array> = {};
+    for (const platform of targets) {
+      const csv = generateCSVForPlatform([r], platform);
+      zipFiles[`${base}-${platformToSlug(platform)}.csv`] = strToU8(csv);
+    }
+    const zipped = zipSync(zipFiles);
+    const blob = new (window as any).Blob([zipped], { type: 'application/zip' });
+    const url = (window as any).URL.createObjectURL(blob);
+    const a = (window as any).document.createElement('a');
+    a.href = url;
+    a.download = `${base}-export.zip`;
+    (window as any).document.body.appendChild(a);
+    a.click();
+    (window as any).document.body.removeChild(a);
+    (window as any).URL.revokeObjectURL(url);
+  } else {
+    const paths: string[] = [];
+    for (const platform of targets) {
+      const csv = generateCSVForPlatform([r], platform);
+      const path = (FileSystem.documentDirectory ?? '') + `${base}-${platformToSlug(platform)}.csv`;
+      await FileSystem.writeAsStringAsync(path, csv, { encoding: FileSystem.EncodingType.UTF8 });
+      paths.push(path);
+    }
+    Alert.alert('Export saved', `${paths.length} CSV files saved to documents folder.`);
+  }
+}
+
+const PLATFORMS = ['Shutterstock', 'Adobe Stock', 'Depositphotos', 'Getty Images', 'Alamy', 'Dreamstime', 'Pond5'];
 
 export default function ResultScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { results, updateResult, deleteResult } = useAppStore();
+  const availablePlatforms = useSettingsStore((s) => s.availablePlatforms);
   const result = results.find((r) => r.id === id);
+  const { colors } = useTheme();
+  const styles = React.useMemo(() => createStyles(colors), [colors]);
 
   const [editTitle, setEditTitle] = useState(result?.title ?? '');
   const [editDesc, setEditDesc] = useState(result?.description ?? '');
@@ -64,8 +96,8 @@ export default function ResultScreen() {
 
   if (!result) {
     return (
-      <View style={{ flex: 1, backgroundColor: Colors.bg, alignItems: 'center', justifyContent: 'center' }}>
-        <Text style={{ color: Colors.textSecondary }}>Result not found</Text>
+      <View style={{ flex: 1, backgroundColor: colors.bg, alignItems: 'center', justifyContent: 'center' }}>
+        <Text style={{ color: colors.textSecondary }}>Result not found</Text>
       </View>
     );
   }
@@ -149,7 +181,7 @@ export default function ResultScreen() {
           <View style={styles.scoreBarBig}>
             <View style={[styles.scoreBarFill, {
               width: `${result.score}%` as any,
-              backgroundColor: result.score >= 85 ? Colors.green : result.score >= 65 ? Colors.amber : Colors.red,
+              backgroundColor: result.score >= 85 ? colors.green : result.score >= 65 ? colors.amber : colors.red,
             }]} />
           </View>
           <Text style={styles.scoreHint}>
@@ -170,7 +202,7 @@ export default function ResultScreen() {
             value={editTitle}
             onChangeText={setEditTitle}
             multiline
-            placeholderTextColor={Colors.textTertiary}
+            placeholderTextColor={colors.textTertiary}
             placeholder="Enter a descriptive title…"
           />
           <Text style={styles.charCount}>{editTitle.length} / 100</Text>
@@ -190,7 +222,7 @@ export default function ResultScreen() {
             onChangeText={setEditDesc}
             multiline
             numberOfLines={4}
-            placeholderTextColor={Colors.textTertiary}
+            placeholderTextColor={colors.textTertiary}
             placeholder="Describe your asset in detail…"
           />
         </View>
@@ -230,7 +262,7 @@ export default function ResultScreen() {
               value={newKeyword}
               onChangeText={setNewKeyword}
               placeholder="Add keyword…"
-              placeholderTextColor={Colors.textTertiary}
+              placeholderTextColor={colors.textTertiary}
               autoCapitalize="none"
               autoCorrect={false}
               onSubmitEditing={addKeyword}
@@ -261,14 +293,14 @@ export default function ResultScreen() {
         {/* Release */}
         <View style={styles.field}>
           <Text style={styles.fieldLabel}>Release info</Text>
-          <View style={[styles.releaseBox, { borderColor: result.modelRelease ? Colors.greenDim : Colors.border }]}>
-            <View style={[styles.releaseDot, { backgroundColor: result.modelRelease ? Colors.green : Colors.textTertiary }]} />
+          <View style={[styles.releaseBox, { borderColor: result.modelRelease ? colors.greenDim : colors.border }]}>
+            <View style={[styles.releaseDot, { backgroundColor: result.modelRelease ? colors.green : colors.textTertiary }]} />
             <Text style={styles.releaseText}>
               {result.modelRelease ? 'Model release attached' : 'No model release needed'}
             </Text>
           </View>
-          <View style={[styles.releaseBox, { borderColor: result.propertyRelease ? Colors.greenDim : Colors.border, marginTop: 6 }]}>
-            <View style={[styles.releaseDot, { backgroundColor: result.propertyRelease ? Colors.green : Colors.textTertiary }]} />
+          <View style={[styles.releaseBox, { borderColor: result.propertyRelease ? colors.greenDim : colors.border, marginTop: 6 }]}>
+            <View style={[styles.releaseDot, { backgroundColor: result.propertyRelease ? colors.green : colors.textTertiary }]} />
             <Text style={styles.releaseText}>
               {result.propertyRelease ? 'Property release attached' : 'No property release needed'}
             </Text>
@@ -281,14 +313,17 @@ export default function ResultScreen() {
           <View style={styles.platformGrid}>
             {PLATFORMS.map((p) => {
               const active = platforms.includes(p);
+              const available = availablePlatforms.includes(p);
               return (
                 <TouchableOpacity
                   key={p}
-                  style={[styles.platformChip, active && styles.platformChipActive]}
-                  onPress={() => togglePlatform(p)}
-                  activeOpacity={0.7}
+                  style={[styles.platformChip, active && styles.platformChipActive, !available && styles.platformChipDisabled]}
+                  onPress={() => available && togglePlatform(p)}
+                  activeOpacity={available ? 0.7 : 1}
                 >
-                  <Text style={[styles.platformChipText, active && styles.platformChipTextActive]}>{p}</Text>
+                  <Text style={[styles.platformChipText, active && styles.platformChipTextActive, !available && styles.platformChipTextDisabled]}>
+                    {p}{!available ? ' 🔒' : ''}
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -300,7 +335,7 @@ export default function ResultScreen() {
           <TouchableOpacity style={styles.saveBtn} onPress={handleSave} activeOpacity={0.85}>
             <Text style={styles.saveBtnText}>Save changes</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.exportBtn} onPress={() => exportSingleCSV(result)} activeOpacity={0.85}>
+          <TouchableOpacity style={styles.exportBtn} onPress={() => exportSingleCSV(result, platforms)} activeOpacity={0.85}>
             <Text style={styles.exportBtnText}>Export CSV</Text>
           </TouchableOpacity>
         </View>
@@ -312,67 +347,71 @@ export default function ResultScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: Colors.surface },
-  dragIndicator: { width: 36, height: 4, borderRadius: 2, backgroundColor: Colors.border, alignSelf: 'center', marginTop: 12, marginBottom: 8 },
+function createStyles(c: ColorPalette) {
+  return StyleSheet.create({
+    safe: { flex: 1, backgroundColor: c.surface },
+    dragIndicator: { width: 36, height: 4, borderRadius: 2, backgroundColor: c.border, alignSelf: 'center', marginTop: 12, marginBottom: 8 },
 
-  topBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 14, borderBottomWidth: 0.5, borderBottomColor: Colors.border },
-  closeBtn: { width: 32, height: 32, borderRadius: Radius.full, backgroundColor: Colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' },
-  closeBtnText: { fontSize: 12, color: Colors.textSecondary },
-  topTitle: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
-  topMeta: { flexDirection: 'row', gap: 6, marginTop: 4 },
-  copyAllBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.violetDim, backgroundColor: Colors.violetBg },
-  copyAllText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.violetLight },
+    topBar: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 14, borderBottomWidth: 0.5, borderBottomColor: c.border },
+    closeBtn: { width: 32, height: 32, borderRadius: Radius.full, backgroundColor: c.surfaceHigh, alignItems: 'center', justifyContent: 'center' },
+    closeBtnText: { fontSize: 12, color: c.textSecondary },
+    topTitle: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    topMeta: { flexDirection: 'row', gap: 6, marginTop: 4 },
+    copyAllBtn: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.violetDim, backgroundColor: c.violetBg },
+    copyAllText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.violetLight },
 
-  content: { padding: 16, paddingBottom: 48 },
+    content: { padding: 16, paddingBottom: 48 },
 
-  scoreCard: { backgroundColor: Colors.surfaceHigh, borderRadius: Radius.lg, padding: 16, marginBottom: 16, gap: 8 },
-  scoreCardLabel: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary },
-  scoreCardNum: { fontSize: 32, fontFamily: Typography.display, color: Colors.textPrimary },
-  scoreBarBig: { height: 6, borderRadius: 3, backgroundColor: Colors.border, overflow: 'hidden' },
-  scoreBarFill: { height: '100%', borderRadius: 3 },
-  scoreHint: { fontSize: 12, fontFamily: Typography.body, color: Colors.textSecondary },
+    scoreCard: { backgroundColor: c.surfaceHigh, borderRadius: Radius.lg, padding: 16, marginBottom: 16, gap: 8 },
+    scoreCardLabel: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
+    scoreCardNum: { fontSize: 32, fontFamily: Typography.display, color: c.textPrimary },
+    scoreBarBig: { height: 6, borderRadius: 3, backgroundColor: c.border, overflow: 'hidden' },
+    scoreBarFill: { height: '100%', borderRadius: 3 },
+    scoreHint: { fontSize: 12, fontFamily: Typography.body, color: c.textSecondary },
 
-  field: { marginBottom: 16 },
-  fieldHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
-  fieldLabel: { fontSize: 11, fontFamily: Typography.bodyMedium, color: Colors.textTertiary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
-  copyBtn: { fontSize: 11, fontFamily: Typography.body, color: Colors.violet },
+    field: { marginBottom: 16 },
+    fieldHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 },
+    fieldLabel: { fontSize: 11, fontFamily: Typography.bodyMedium, color: c.textTertiary, textTransform: 'uppercase', letterSpacing: 0.6, marginBottom: 6 },
+    copyBtn: { fontSize: 11, fontFamily: Typography.body, color: c.violet },
 
-  titleInput: { backgroundColor: Colors.surfaceHigh, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.border, padding: 12, fontSize: 14, fontFamily: Typography.body, color: Colors.textPrimary, lineHeight: 20 },
-  descInput: { minHeight: 80, textAlignVertical: 'top' },
-  charCount: { fontSize: 10, fontFamily: Typography.body, color: Colors.textTertiary, textAlign: 'right', marginTop: 4 },
+    titleInput: { backgroundColor: c.surfaceHigh, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.border, padding: 12, fontSize: 14, fontFamily: Typography.body, color: c.textPrimary, lineHeight: 20 },
+    descInput: { minHeight: 80, textAlignVertical: 'top' },
+    charCount: { fontSize: 10, fontFamily: Typography.body, color: c.textTertiary, textAlign: 'right', marginTop: 4 },
 
-  categoryPill: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, backgroundColor: Colors.violetBg, borderWidth: 0.5, borderColor: Colors.violetDim },
-  categoryText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: Colors.violetLight },
+    categoryPill: { alignSelf: 'flex-start', paddingHorizontal: 12, paddingVertical: 6, borderRadius: Radius.full, backgroundColor: c.violetBg, borderWidth: 0.5, borderColor: c.violetDim },
+    categoryText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.violetLight },
 
-  tagsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
-  tag: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: Colors.violetBg, borderRadius: Radius.full, paddingHorizontal: 10, paddingVertical: 5 },
-  tagText: { fontSize: 12, fontFamily: Typography.body, color: Colors.violetLight },
-  tagX: { fontSize: 14, color: Colors.violetDim, lineHeight: 16 },
-  addTagRow: { flexDirection: 'row', gap: 8 },
-  addTagInput: { flex: 1, height: 38, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surfaceHigh, paddingHorizontal: 12, fontSize: 13, fontFamily: Typography.body, color: Colors.textPrimary },
-  addTagBtn: { height: 38, paddingHorizontal: 16, borderRadius: Radius.md, borderWidth: 0.5, borderColor: Colors.violetDim, backgroundColor: Colors.violetBg, alignItems: 'center', justifyContent: 'center' },
-  addTagBtnText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.violetLight },
+    tagsWrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
+    tag: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: c.violetBg, borderRadius: Radius.full, paddingHorizontal: 10, paddingVertical: 5 },
+    tagText: { fontSize: 12, fontFamily: Typography.body, color: c.violetLight },
+    tagX: { fontSize: 14, color: c.violetDim, lineHeight: 16 },
+    addTagRow: { flexDirection: 'row', gap: 8 },
+    addTagInput: { flex: 1, height: 38, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surfaceHigh, paddingHorizontal: 12, fontSize: 13, fontFamily: Typography.body, color: c.textPrimary },
+    addTagBtn: { height: 38, paddingHorizontal: 16, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.violetDim, backgroundColor: c.violetBg, alignItems: 'center', justifyContent: 'center' },
+    addTagBtnText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.violetLight },
 
-  colorsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  colorSwatch: { width: 28, height: 28, borderRadius: Radius.full },
-  colorsHint: { fontSize: 11, fontFamily: Typography.body, color: Colors.textTertiary, marginLeft: 4 },
+    colorsRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+    colorSwatch: { width: 28, height: 28, borderRadius: Radius.full },
+    colorsHint: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, marginLeft: 4 },
 
-  releaseBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: Radius.md, borderWidth: 0.5 },
-  releaseDot: { width: 8, height: 8, borderRadius: 4 },
-  releaseText: { fontSize: 13, fontFamily: Typography.body, color: Colors.textSecondary },
+    releaseBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, borderRadius: Radius.md, borderWidth: 0.5 },
+    releaseDot: { width: 8, height: 8, borderRadius: 4 },
+    releaseText: { fontSize: 13, fontFamily: Typography.body, color: c.textSecondary },
 
-  platformGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  platformChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: Colors.border },
-  platformChipActive: { backgroundColor: Colors.violetBg, borderColor: Colors.violetDim },
-  platformChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: Colors.textTertiary },
-  platformChipTextActive: { color: Colors.violetLight },
+    platformGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+    platformChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border },
+    platformChipActive: { backgroundColor: c.violetBg, borderColor: c.violetDim },
+    platformChipDisabled: { opacity: 0.35 },
+    platformChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textTertiary },
+    platformChipTextActive: { color: c.violetLight },
+    platformChipTextDisabled: { color: c.textTertiary },
 
-  actions: { flexDirection: 'row', gap: 10, marginTop: 8, marginBottom: 10 },
-  saveBtn: { flex: 1, backgroundColor: Colors.violet, borderRadius: Radius.lg, paddingVertical: 14, alignItems: 'center' },
-  saveBtnText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
-  exportBtn: { flex: 1, borderRadius: Radius.lg, paddingVertical: 14, alignItems: 'center', borderWidth: 0.5, borderColor: Colors.border, backgroundColor: Colors.surfaceHigh },
-  exportBtnText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: Colors.textPrimary },
-  deleteBtn: { alignItems: 'center', paddingVertical: 12 },
-  deleteBtnText: { fontSize: 13, fontFamily: Typography.body, color: Colors.red },
-});
+    actions: { flexDirection: 'row', gap: 10, marginTop: 8, marginBottom: 10 },
+    saveBtn: { flex: 1, backgroundColor: c.violet, borderRadius: Radius.lg, paddingVertical: 14, alignItems: 'center' },
+    saveBtnText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
+    exportBtn: { flex: 1, borderRadius: Radius.lg, paddingVertical: 14, alignItems: 'center', borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surfaceHigh },
+    exportBtnText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    deleteBtn: { alignItems: 'center', paddingVertical: 12 },
+    deleteBtnText: { fontSize: 13, fontFamily: Typography.body, color: c.red },
+  });
+}

@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import { supabase } from '../lib/supabase';
 
 export type MediaType = 'photo' | 'video' | 'vector' | 'png';
 export type StatusType = 'idle' | 'processing' | 'done' | 'error';
@@ -29,6 +30,25 @@ export interface MetadataResult {
   status: StatusType;
 }
 
+function rowToResult(row: any): MetadataResult {
+  return {
+    id: row.id,
+    fileId: row.file_id,
+    file: row.file as MediaFile,
+    title: row.title,
+    description: row.description,
+    category: row.category,
+    keywords: row.keywords ?? [],
+    colors: row.colors ?? [],
+    modelRelease: row.model_release,
+    propertyRelease: row.property_release,
+    score: row.score,
+    platforms: row.platforms ?? [],
+    createdAt: new Date(row.created_at),
+    status: row.status as StatusType,
+  };
+}
+
 interface AppStore {
   // Upload
   pendingFiles: MediaFile[];
@@ -38,6 +58,7 @@ interface AppStore {
 
   // Results
   results: MetadataResult[];
+  loadResults: () => Promise<void>;
   addResult: (result: MetadataResult) => void;
   updateResult: (id: string, partial: Partial<MetadataResult>) => void;
   deleteResult: (id: string) => void;
@@ -54,90 +75,6 @@ interface AppStore {
   setProgress: (val: number) => void;
 }
 
-// ── Mock seed data ──────────────────────────────────────────
-const MOCK_RESULTS: MetadataResult[] = [
-  {
-    id: '1',
-    fileId: 'f1',
-    file: { id: 'f1', uri: '', name: 'mountain-sunset-landscape.jpg', size: 4400000, type: 'photo' },
-    title: 'Aerial view of tropical mountain landscape at golden sunset',
-    description: 'Beautiful aerial perspective of a lush tropical mountain range bathed in warm golden sunset light, with dramatic cloud formations over the valley below.',
-    category: 'Nature & Landscapes',
-    keywords: ['mountain', 'sunset', 'tropical', 'aerial', 'landscape', 'nature', 'golden hour', 'clouds', 'valley', 'drone view', 'travel', 'scenic', 'panorama', 'wilderness'],
-    colors: ['#D4853A', '#E8B86D', '#2C5F3E', '#7BA68A', '#4A7BAA', '#1A2B45'],
-    modelRelease: false,
-    propertyRelease: false,
-    score: 88,
-    platforms: ['Shutterstock', 'Adobe Stock', 'Getty Images'],
-    createdAt: new Date(),
-    status: 'done',
-  },
-  {
-    id: '2',
-    fileId: 'f2',
-    file: { id: 'f2', uri: '', name: 'abstract-business-vector.eps', size: 820000, type: 'vector' },
-    title: 'Abstract modern business infographic vector set',
-    description: 'Clean minimal vector illustration set for business presentations, featuring geometric shapes and bold lines.',
-    category: 'Business & Finance',
-    keywords: ['abstract', 'business', 'vector', 'geometric', 'minimal', 'infographic', 'presentation', 'modern', 'corporate', 'design'],
-    colors: ['#1D9E75', '#5DCAA5', '#0F6E56'],
-    modelRelease: false,
-    propertyRelease: false,
-    score: 91,
-    platforms: ['Shutterstock', 'Adobe Stock'],
-    createdAt: new Date(Date.now() - 3600000 * 5),
-    status: 'done',
-  },
-  {
-    id: '3',
-    fileId: 'f3',
-    file: { id: 'f3', uri: '', name: 'food-photography-bowl.mp4', size: 48000000, type: 'video' },
-    title: '',
-    description: '',
-    category: '',
-    keywords: [],
-    colors: [],
-    modelRelease: false,
-    propertyRelease: false,
-    score: 0,
-    platforms: [],
-    createdAt: new Date(Date.now() - 3600000 * 2),
-    status: 'processing',
-  },
-  {
-    id: '4',
-    fileId: 'f4',
-    file: { id: 'f4', uri: '', name: 'colorful-flowers-spring.jpg', size: 6100000, type: 'photo' },
-    title: 'Vibrant spring flowers in full bloom close-up macro',
-    description: 'A stunning macro photograph of colorful spring flowers in full bloom, showcasing intricate petal details and vivid color palette.',
-    category: 'Nature & Landscapes',
-    keywords: ['flowers', 'spring', 'macro', 'colorful', 'bloom', 'petal', 'nature', 'garden', 'floral', 'pink', 'botanical', 'close-up', 'vibrant', 'beautiful'],
-    colors: ['#F4C0D1', '#ED93B1', '#D4537E', '#FAC775', '#5DCAA5'],
-    modelRelease: false,
-    propertyRelease: false,
-    score: 95,
-    platforms: ['Shutterstock', 'Adobe Stock', 'Getty Images', 'Alamy'],
-    createdAt: new Date(Date.now() - 3600000 * 24),
-    status: 'done',
-  },
-  {
-    id: '5',
-    fileId: 'f5',
-    file: { id: 'f5', uri: '', name: 'portrait-woman-studio.jpg', size: 5400000, type: 'photo' },
-    title: 'Professional studio portrait of young woman with soft lighting',
-    description: 'High-quality studio portrait of a young woman with professional soft box lighting, suitable for commercial and editorial use.',
-    category: 'People & Portraits',
-    keywords: ['portrait', 'woman', 'studio', 'professional', 'model', 'lighting', 'beauty', 'female', 'headshot', 'commercial', 'editorial', 'soft light'],
-    colors: ['#FBEAF0', '#ED93B1', '#D4537E', '#4B1528'],
-    modelRelease: true,
-    propertyRelease: false,
-    score: 89,
-    platforms: ['Shutterstock', 'Getty Images'],
-    createdAt: new Date(Date.now() - 3600000 * 72),
-    status: 'done',
-  },
-];
-
 export const useAppStore = create<AppStore>((set) => ({
   pendingFiles: [],
   addFiles: (files) =>
@@ -146,16 +83,88 @@ export const useAppStore = create<AppStore>((set) => ({
     set((s) => ({ pendingFiles: s.pendingFiles.filter((f) => f.id !== id) })),
   clearPending: () => set({ pendingFiles: [] }),
 
-  results: MOCK_RESULTS,
-  addResult: (result) =>
-    set((s) => ({ results: [result, ...s.results] })),
-  updateResult: (id, partial) =>
+  results: [],
+
+  loadResults: async () => {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return;
+
+    const { data, error } = await supabase
+      .from('results')
+      .select('*')
+      .eq('user_id', user.id)
+      .order('created_at', { ascending: false });
+
+    if (error || !data) return;
+    set({ results: data.map(rowToResult) });
+  },
+
+  addResult: (result) => {
+    set((s) => ({ results: [result, ...s.results] }));
+
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      return supabase.from('results').insert({
+        id: result.id,
+        user_id: user.id,
+        file_id: result.fileId,
+        file: result.file,
+        title: result.title,
+        description: result.description,
+        category: result.category,
+        keywords: result.keywords,
+        colors: result.colors,
+        model_release: result.modelRelease,
+        property_release: result.propertyRelease,
+        score: result.score,
+        platforms: result.platforms,
+        created_at: result.createdAt.toISOString(),
+        status: result.status,
+      }).then(({ error }) => {
+        if (error) console.error('[appStore] insert error:', error.message);
+      });
+    });
+  },
+
+  updateResult: (id, partial) => {
     set((s) => ({
       results: s.results.map((r) => (r.id === id ? { ...r, ...partial } : r)),
-    })),
-  deleteResult: (id) =>
-    set((s) => ({ results: s.results.filter((r) => r.id !== id) })),
-  clearResults: () => set({ results: [] }),
+    }));
+
+    const updates: Record<string, any> = {};
+    if (partial.title !== undefined) updates.title = partial.title;
+    if (partial.description !== undefined) updates.description = partial.description;
+    if (partial.keywords !== undefined) updates.keywords = partial.keywords;
+    if (partial.colors !== undefined) updates.colors = partial.colors;
+    if (partial.platforms !== undefined) updates.platforms = partial.platforms;
+    if (partial.modelRelease !== undefined) updates.model_release = partial.modelRelease;
+    if (partial.propertyRelease !== undefined) updates.property_release = partial.propertyRelease;
+    if (partial.score !== undefined) updates.score = partial.score;
+    if (partial.status !== undefined) updates.status = partial.status;
+
+    if (Object.keys(updates).length > 0) {
+      supabase.from('results').update(updates).eq('id', id).then(({ error }) => {
+        if (error) console.error('[appStore] update error:', error.message);
+      });
+    }
+  },
+
+  deleteResult: (id) => {
+    set((s) => ({ results: s.results.filter((r) => r.id !== id) }));
+    supabase.from('results').delete().eq('id', id).then(({ error }) => {
+      if (error) console.error('[appStore] delete error:', error.message);
+    });
+  },
+
+  clearResults: () => {
+    set({ results: [] });
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return;
+      return supabase.from('results').delete().eq('user_id', user.id).then(({ error }) => {
+        if (error) console.error('[appStore] clearResults error:', error.message);
+      });
+    });
+  },
 
   activeResultId: null,
   setActiveResult: (id) => set({ activeResultId: id }),

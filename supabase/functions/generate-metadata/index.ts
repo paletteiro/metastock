@@ -10,7 +10,7 @@ Deno.serve(async (req) => {
   }
 
   try {
-    const { prompt, image } = await req.json();
+    const { prompt, image, images, model } = await req.json();
 
     const anthropicKey = Deno.env.get('ANTHROPIC_API_KEY');
     if (!anthropicKey) {
@@ -19,15 +19,21 @@ Deno.serve(async (req) => {
 
     const content: any[] = [];
 
-    if (image?.data && image?.mediaType) {
-      content.push({
-        type: 'image',
-        source: {
-          type: 'base64',
-          media_type: image.mediaType,
-          data: image.data,
-        },
-      });
+    // Support both single `image` and multiple `images` array
+    const imageList: { data: string; mediaType: string }[] =
+      Array.isArray(images) ? images : image?.data ? [image] : [];
+
+    for (const img of imageList) {
+      if (img?.data && img?.mediaType) {
+        content.push({
+          type: 'image',
+          source: {
+            type: 'base64',
+            media_type: img.mediaType,
+            data: img.data,
+          },
+        });
+      }
     }
 
     content.push({ type: 'text', text: prompt });
@@ -40,7 +46,7 @@ Deno.serve(async (req) => {
         'content-type': 'application/json',
       },
       body: JSON.stringify({
-        model: 'claude-haiku-4-5-20251001',
+        model: model === 'sonnet' ? 'claude-sonnet-4-6' : 'claude-haiku-4-5-20251001',
         max_tokens: 1024,
         messages: [{ role: 'user', content }],
       }),

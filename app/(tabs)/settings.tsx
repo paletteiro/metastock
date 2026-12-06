@@ -10,47 +10,23 @@ import {
   Platform,
   TextInput,
   ActivityIndicator,
+  Modal,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import * as FileSystem from 'expo-file-system';
 import * as DocumentPicker from 'expo-document-picker';
 import { Radius, Typography, ColorPalette } from '../../constants/theme';
 import { useTheme } from '../../hooks/useTheme';
-import { useAppStore, MetadataResult } from '../../store/appStore';
+import { useAppStore } from '../../store/appStore';
 import { useAuthStore } from '../../store/authStore';
 import { useSettingsStore } from '../../store/settingsStore';
 import { supabase } from '../../lib/supabase';
-import { generateAdobeCSV, generateShutterstockCSV } from '../../lib/exportCsv';
-import { detectCsvPlatform } from '../../lib/detectCsvPlatform';
+import { generateAdobeCSV, generateShutterstockCSV, generateJSON, generateXML } from '../../lib/exportCsv';
+import { detectCsvPlatform, detectPlatformFromFilename } from '../../lib/detectCsvPlatform';
+import { PlatformLogo } from '../../components/PlatformLogo';
+import { MetadataResult } from '../../store/appStore';
 
-function generateJSON(rows: MetadataResult[]): string {
-  return JSON.stringify(rows.map((r) => ({
-    filename: r.file.name,
-    title: r.title,
-    description: r.description,
-    category: r.category,
-    keywords: r.keywords,
-    modelRelease: r.modelRelease,
-    propertyRelease: r.propertyRelease,
-    score: r.score,
-    platforms: r.platforms,
-  })), null, 2);
-}
-
-function generateXML(rows: MetadataResult[]): string {
-  const items = rows.map((r) => `  <file>
-    <filename>${r.file.name}</filename>
-    <title>${r.title}</title>
-    <description>${r.description}</description>
-    <category>${r.category}</category>
-    <keywords>${r.keywords.join('; ')}</keywords>
-    <modelRelease>${r.modelRelease}</modelRelease>
-    <propertyRelease>${r.propertyRelease}</propertyRelease>
-    <score>${r.score}</score>
-    <platforms>${r.platforms.join('; ')}</platforms>
-  </file>`).join('\n');
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<files>\n${items}\n</files>`;
-}
 
 async function downloadFile(content: string, filename: string, mime: string) {
   if (Platform.OS === 'web') {
@@ -118,8 +94,10 @@ function RowLink({ label, sub, right, onPress, styles }: { label: string; sub?: 
 
 export default function SettingsScreen() {
   const { results, clearResults } = useAppStore();
-  const { user } = useAuthStore();
+  const { user, session } = useAuthStore();
   const {
+    plan,
+    credits,
     selectedPlatforms,
     availablePlatforms,
     autoKeywords,
@@ -139,12 +117,15 @@ export default function SettingsScreen() {
     setCsvPlatform,
     setThemeMode,
   } = useSettingsStore();
+  const isPro = plan === 'pro';
 
   const { colors } = useTheme();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
 
   // Web-only hidden file input ref
   const fileInputRef = useRef<any>(null);
+
+  const [confirmModal, setConfirmModal] = useState<{ title: string; message: string; confirmText: string; onConfirm: () => void } | null>(null);
 
   // Pending platform after CSV upload
   const [pendingPlatform, setPendingPlatform] = useState<string | null>(null);
@@ -157,13 +138,24 @@ export default function SettingsScreen() {
       fileInputRef.current?.click();
       return;
     }
-    // Native: DocumentPicker
-    const result = await DocumentPicker.getDocumentAsync({ type: 'text/comma-separated-values', copyToCacheDirectory: true });
+    // Native: DocumentPicker — accept CSV and XLS/XLSX
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ['text/comma-separated-values', 'text/csv', 'application/vnd.ms-excel', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', '*/*'],
+      copyToCacheDirectory: true,
+    });
     if (result.canceled || !result.assets?.[0]) return;
+    const asset = result.assets[0];
     setCsvUploading(true);
     setCsvUploadStatus(null);
     try {
-      const text = await FileSystem.readAsStringAsync(result.assets[0].uri);
+      // Try filename detection first (for XLS files)
+      const fromFilename = detectPlatformFromFilename(asset.name ?? '');
+      if (fromFilename) {
+        setPendingPlatform(fromFilename);
+        setCsvUploadStatus('success');
+        return;
+      }
+      const text = await FileSystem.readAsStringAsync(asset.uri);
       applyDetection(text);
     } catch {
       setCsvUploadStatus('failed');
@@ -177,6 +169,15 @@ export default function SettingsScreen() {
     if (!file) return;
     setCsvUploading(true);
     setCsvUploadStatus(null);
+    // Try filename detection first (for XLS files)
+    const fromFilename = detectPlatformFromFilename(file.name ?? '');
+    if (fromFilename) {
+      setPendingPlatform(fromFilename);
+      setCsvUploadStatus('success');
+      setCsvUploading(false);
+      e.target.value = '';
+      return;
+    }
     const reader = new (window as any).FileReader();
     reader.onload = (evt: any) => {
       applyDetection(evt.target.result as string);
@@ -236,21 +237,24 @@ export default function SettingsScreen() {
   };
 
   const handleClearHistory = () => {
-    Alert.alert('Clear all history', 'This will permanently delete all results. Cannot be undone.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Clear all', style: 'destructive', onPress: () => clearResults() },
-    ]);
+    setConfirmModal({
+      title: 'Clear all history',
+      message: `Delete all ${results.length} file${results.length !== 1 ? 's' : ''} from history? This cannot be undone.`,
+      confirmText: 'Clear all',
+      onConfirm: () => clearResults(),
+    });
   };
 
   const handleSignOut = () => {
-    Alert.alert('Sign out', 'Are you sure you want to sign out?', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Sign out', style: 'destructive', onPress: () => supabase.auth.signOut() },
-    ]);
-  };
-
-  const handleComingSoon = (feature: string) => {
-    Alert.alert(feature, 'This feature is coming soon.');
+    setConfirmModal({
+      title: 'Sign out',
+      message: 'Are you sure you want to sign out of MetaStock?',
+      confirmText: 'Sign out',
+      onConfirm: async () => {
+        await supabase.auth.signOut();
+        router.replace('/login');
+      },
+    });
   };
 
   return (
@@ -266,26 +270,77 @@ export default function SettingsScreen() {
         />
       )}
 
+      <Modal visible={!!confirmModal} transparent animationType="fade" onRequestClose={() => setConfirmModal(null)}>
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setConfirmModal(null)} />
+        <View style={styles.modalSheet}>
+          <Text style={styles.modalTitle}>{confirmModal?.title}</Text>
+          <Text style={styles.modalMessage}>{confirmModal?.message}</Text>
+          <View style={styles.modalActions}>
+            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setConfirmModal(null)} activeOpacity={0.8}>
+              <Text style={styles.modalCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={styles.modalConfirmBtn}
+              onPress={() => { confirmModal?.onConfirm(); setConfirmModal(null); }}
+              activeOpacity={0.85}
+            >
+              <Text style={styles.modalConfirmText}>{confirmModal?.confirmText}</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
+
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.content}>
         <Text style={styles.title}>Settings</Text>
 
-        {/* Profile */}
-        <View style={styles.profileCard}>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarText}>
-              {(user?.user_metadata?.full_name ?? user?.email ?? 'U')[0].toUpperCase()}
-            </Text>
+        {/* Profile / Sign-in */}
+        {!session ? (
+          <TouchableOpacity style={styles.signInCard} onPress={() => router.push('/login')} activeOpacity={0.85}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>?</Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.profileName}>Guest</Text>
+              <Text style={styles.profileEmail}>Sign in to sync history & buy coins</Text>
+            </View>
+            <Text style={styles.rowRight}>›</Text>
+          </TouchableOpacity>
+        ) : (
+          <View style={styles.profileCard}>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarText}>
+                {(user?.user_metadata?.full_name ?? user?.email ?? 'U')[0].toUpperCase()}
+              </Text>
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.profileName}>
+                {user?.user_metadata?.full_name ?? 'User'}
+              </Text>
+              <Text style={styles.profileEmail}>{user?.email ?? ''}</Text>
+            </View>
+            <View style={[styles.proBadge, !isPro && styles.coinBadge]}>
+              <Text style={[styles.proBadgeText, !isPro && styles.coinBadgeText]}>
+                {isPro ? 'PRO' : `◈ ${credits}`}
+              </Text>
+            </View>
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.profileName}>
-              {user?.user_metadata?.full_name ?? 'User'}
-            </Text>
-            <Text style={styles.profileEmail}>{user?.email ?? ''}</Text>
-          </View>
-          <View style={styles.proBadge}>
-            <Text style={styles.proBadgeText}>PRO</Text>
-          </View>
-        </View>
+        )}
+
+        {/* Credits / Upgrade */}
+        {session && !isPro && (
+          <TouchableOpacity style={styles.upgradeCard} onPress={() => router.push('/upgrade')} activeOpacity={0.85}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.upgradeTitle}>◈ {credits} coins available</Text>
+              <Text style={styles.upgradeSub}>Tap to buy credits or upgrade to Pro</Text>
+            </View>
+            <Text style={styles.upgradeArrow}>›</Text>
+          </TouchableOpacity>
+        )}
+        {session && isPro && (
+          <TouchableOpacity style={styles.proCard} onPress={() => router.push('/upgrade')} activeOpacity={0.85}>
+            <Text style={styles.proCardText}>✦  Pro plan active · Unlimited generations</Text>
+          </TouchableOpacity>
+        )}
 
         {/* Appearance */}
         <Section title="Appearance" styles={styles}>
@@ -322,6 +377,7 @@ export default function SettingsScreen() {
                   onPress={() => available && togglePlatform(p)}
                   activeOpacity={available ? 0.7 : 1}
                 >
+                  <PlatformLogo platform={p} size={18} />
                   <Text style={[styles.platformChipText, active && styles.platformChipTextActive]}>
                     {p}{!available ? ' 🔒' : ''}
                   </Text>
@@ -461,23 +517,61 @@ export default function SettingsScreen() {
         </Section>
 
         {/* Account */}
-        <Section title="Account" styles={styles}>
-          <RowLink label="Manage subscription" sub="Pro — renews 1 Jan 2026" onPress={() => handleComingSoon('Manage subscription')} styles={styles} />
-          <View style={styles.rowDivider} />
-          <RowLink label="Usage this month" sub="42 of unlimited generates" onPress={() => handleComingSoon('Usage this month')} styles={styles} />
-          <View style={styles.rowDivider} />
-          <RowLink label="API access" sub="Connect to your own backend" onPress={() => handleComingSoon('API access')} styles={styles} />
-        </Section>
+        {session && (
+          <Section title="Account" styles={styles}>
+            <View style={styles.row}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.rowLabel}>Plan</Text>
+                <Text style={styles.rowSub}>{isPro ? 'Unlimited generations · Claude Sonnet' : '1 coin per file · Claude Haiku'}</Text>
+              </View>
+              <View style={[styles.planChip, isPro && styles.planChipPro]}>
+                <Text style={[styles.planChipText, isPro && styles.planChipTextPro]}>
+                  {isPro ? 'PRO' : 'FREE'}
+                </Text>
+              </View>
+            </View>
+            {!isPro && (
+              <>
+                <View style={styles.rowDivider} />
+                <View style={styles.row}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.rowLabel}>Coin balance</Text>
+                    <Text style={styles.rowSub}>1 coin per file · 3 coins per batch session</Text>
+                  </View>
+                  <Text style={styles.coinCount}>◈ {credits}</Text>
+                </View>
+              </>
+            )}
+            <View style={styles.rowDivider} />
+            <RowLink
+              label={isPro ? 'Manage Pro' : 'Upgrade / Buy coins'}
+              sub={isPro ? 'View or cancel your subscription' : 'Get more coins or go unlimited'}
+              onPress={() => router.push('/upgrade')}
+              styles={styles}
+            />
+            <View style={styles.rowDivider} />
+            <RowLink label="API access" sub="Coming soon" onPress={() => Alert.alert('Coming soon', 'API access will be available in a future update.')} styles={styles} />
+          </Section>
+        )}
 
-        {/* Danger */}
+        {/* Data */}
         <Section title="Data" styles={styles}>
           <RowLink label="Clear all history" sub="Cannot be undone" right="›" onPress={handleClearHistory} styles={styles} />
           <View style={styles.rowDivider} />
-          <TouchableOpacity style={styles.row} onPress={handleSignOut} activeOpacity={0.7}>
-            <Text style={[styles.rowLabel, { color: colors.red }]}>Sign out</Text>
-          </TouchableOpacity>
+          {session ? (
+            <TouchableOpacity style={styles.row} onPress={handleSignOut} activeOpacity={0.7}>
+              <Text style={[styles.rowLabel, { color: colors.red }]}>Sign out</Text>
+            </TouchableOpacity>
+          ) : (
+            <TouchableOpacity style={styles.row} onPress={() => router.push('/login')} activeOpacity={0.7}>
+              <Text style={[styles.rowLabel, { color: colors.violet }]}>Sign in / Create account</Text>
+            </TouchableOpacity>
+          )}
         </Section>
 
+        <TouchableOpacity onPress={() => router.push('/privacy')} activeOpacity={0.7} style={styles.privacyLink}>
+          <Text style={styles.privacyLinkText}>Privacy Policy</Text>
+        </TouchableOpacity>
         <Text style={styles.version}>MetaStock v1.0.0 · Made for microstocker</Text>
       </ScrollView>
     </SafeAreaView>
@@ -491,12 +585,21 @@ function createStyles(c: ColorPalette) {
     title: { fontSize: 28, fontFamily: Typography.displayItalic, color: c.textPrimary, marginBottom: 20 },
 
     profileCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.border, padding: 14, marginBottom: 24 },
+    signInCard: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: c.violetBg, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.violetDim, padding: 14, marginBottom: 24 },
     avatar: { width: 44, height: 44, borderRadius: Radius.full, backgroundColor: c.violetBg, alignItems: 'center', justifyContent: 'center' },
     avatarText: { fontSize: 18, fontFamily: Typography.display, color: c.violet },
     profileName: { fontSize: 15, fontFamily: Typography.bodyMedium, color: c.textPrimary },
     profileEmail: { fontSize: 12, fontFamily: Typography.body, color: c.textSecondary },
     proBadge: { paddingHorizontal: 10, paddingVertical: 4, backgroundColor: c.violetBg, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.violetDim },
     proBadgeText: { fontSize: 10, fontFamily: Typography.bodyMedium, color: c.violetLight, letterSpacing: 1 },
+    coinBadge: { backgroundColor: c.amberBg, borderColor: c.amberDim },
+    coinBadgeText: { color: c.amber },
+    upgradeCard: { backgroundColor: c.violetBg, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.violetDim, padding: 14, flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
+    upgradeTitle: { fontSize: 14, fontFamily: Typography.bodyMedium, color: c.violetLight },
+    upgradeSub: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, marginTop: 2 },
+    upgradeArrow: { fontSize: 20, color: c.violet },
+    proCard: { backgroundColor: c.violetBg, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.violetDim, padding: 14, marginBottom: 4 },
+    proCardText: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.violetLight },
 
     section: { marginBottom: 20 },
     sectionTitle: { fontSize: 11, fontFamily: Typography.bodyMedium, color: c.textTertiary, letterSpacing: 0.8, textTransform: 'uppercase', marginBottom: 8, marginLeft: 4 },
@@ -504,7 +607,7 @@ function createStyles(c: ColorPalette) {
 
     platformHint: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, padding: 12, paddingBottom: 8 },
     platformGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, padding: 12, paddingTop: 4 },
-    platformChip: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border },
+    platformChip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: 7, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border },
     platformChipActive: { backgroundColor: c.violetBg, borderColor: c.violetDim },
     platformChipText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textTertiary },
     platformChipTextActive: { color: c.violetLight },
@@ -545,6 +648,24 @@ function createStyles(c: ColorPalette) {
     segBtnText: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.textTertiary },
     segBtnTextActive: { color: c.violetLight },
 
-    version: { textAlign: 'center', fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, marginTop: 8 },
+    planChip: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: Radius.full, borderWidth: 0.5, borderColor: c.border, backgroundColor: c.surfaceHigh },
+    planChipPro: { backgroundColor: c.violetBg, borderColor: c.violetDim },
+    planChipText: { fontSize: 10, fontFamily: Typography.bodyMedium, color: c.textTertiary, letterSpacing: 1 },
+    planChipTextPro: { color: c.violetLight },
+    coinCount: { fontSize: 16, fontFamily: Typography.bodyMedium, color: c.amber },
+
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.5)' },
+    modalSheet: { backgroundColor: c.surface, borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 20, paddingBottom: 36, gap: 14 },
+    modalTitle: { fontSize: 17, fontFamily: Typography.bodyMedium, color: c.textPrimary },
+    modalMessage: { fontSize: 13, fontFamily: Typography.body, color: c.textSecondary },
+    modalActions: { flexDirection: 'row', gap: 10 },
+    modalCancelBtn: { flex: 1, borderRadius: Radius.lg, paddingVertical: 13, alignItems: 'center', borderWidth: 0.5, borderColor: c.border },
+    modalCancelText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: c.textSecondary },
+    modalConfirmBtn: { flex: 2, backgroundColor: '#c0392b', borderRadius: Radius.lg, paddingVertical: 13, alignItems: 'center' },
+    modalConfirmText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
+
+    privacyLink: { alignItems: 'center', paddingVertical: 6 },
+    privacyLinkText: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, textDecorationLine: 'underline' },
+    version: { textAlign: 'center', fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, marginTop: 4 },
   });
 }

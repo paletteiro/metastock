@@ -3,6 +3,8 @@ import * as FileSystem from 'expo-file-system';
 import { MediaFile, MetadataResult } from '../store/appStore';
 import { useSettingsStore } from '../store/settingsStore';
 import { supabase } from './supabase';
+import { createDataThumb, uploadThumb } from './uploadThumb';
+import { extractVideoThumb, extractVideoFrames } from './extractVideoThumb';
 
 const CATEGORIES = [
   'Nature & Landscapes', 'Business & Finance', 'People & Portraits',
@@ -51,43 +53,69 @@ async function readImageAsBase64(
   }
 }
 
-function buildPrompt(file: MediaFile, keywordCount: string): string {
+function buildPrompt(
+  file: MediaFile,
+  keywordCount: string,
+  autoKeywords: boolean,
+  releaseDetect: boolean,
+  colorPalette: boolean,
+  frameCount = 0,
+  customInstruction?: string,
+): string {
+  const jsonFields = [
+    '  "title": "..."',
+    '  "description": "..."',
+    '  "category": "..."',
+    autoKeywords ? `  "keywords": ["word", "word", "two words", "word"]` : '  "keywords": []',
+    autoKeywords ? '  "keywordScores": {"keyword": 85}' : '  "keywordScores": {}',
+    colorPalette ? '  "colors": ["#hex"]' : '  "colors": []',
+    releaseDetect ? '  "modelRelease": false' : null,
+    releaseDetect ? '  "propertyRelease": false' : null,
+    '  "score": 85',
+  ].filter(Boolean).join(',\n');
+
+  const rules = [
+    '- title: Max 100 chars, descriptive, no brand names',
+    '- description: 2-3 sentences, natural language, emphasise commercial use',
+    `- category: Exactly one of: ${CATEGORIES.join(', ')}`,
+    autoKeywords ? `- keywords: Exactly ${keywordCount} tags. EACH TAG = 1 SINGLE WORD (e.g. "sunset", "woman", "business"). Only use 2 words when concept requires it (e.g. "golden hour", "aerial view", "close up"). NEVER more than 2 words per tag. Lowercase only. Most searchable first. For microstock Shutterstock/Adobe Stock.` : '- keywords: Return empty array []',
+    autoKeywords ? '- keywordScores: Commercial demand score 0-100 for every keyword in the keywords array. 90-100=trending/very high demand, 70-89=good commercial potential, 50-69=moderate, 0-49=niche/low. Base on stock photography market knowledge.' : '- keywordScores: Return empty object {}',
+    colorPalette ? '- colors: 4-6 dominant hex color codes' : '- colors: Return empty array []',
+    releaseDetect ? '- modelRelease: true only if recognisable people are clearly visible' : null,
+    releaseDetect ? '- propertyRelease: true only if recognisable private property/buildings visible' : null,
+    '- score: 0-100 (90+ excellent, 70-89 good, <70 needs work)',
+  ].filter(Boolean).join('\n');
+
+  const videoContext = file.type === 'video' && frameCount > 0
+    ? `${frameCount} frames extracted at spread-out timestamps so you can analyse the full clip content, motion, and subject matter.`
+    : file.type === 'video'
+    ? 'No frames available — analyse based on filename only.'
+    : '';
+
   return `You are a professional stock media metadata specialist. Generate optimized metadata for this stock asset to maximize its discoverability on Shutterstock, Adobe Stock, and Getty Images.
 
 Filename: ${file.name}
-Type: ${file.type}
+Type: ${file.type}${file.type === 'video' ? ' clip' : ''}
 ${file.size > 0 ? `Size: ${(file.size / 1_000_000).toFixed(1)} MB` : ''}
-
+${videoContext ? `Frames: ${videoContext}` : ''}
+${customInstruction ? `\nAdditional instruction: ${customInstruction}` : ''}
 Return ONLY valid JSON (no markdown, no explanation):
 {
-  "title": "...",
-  "description": "...",
-  "category": "...",
-  "keywords": ["..."],
-  "colors": ["#hex"],
-  "modelRelease": false,
-  "propertyRelease": false,
-  "score": 85
+${jsonFields}
 }
 
 Rules:
-- title: Max 100 chars, descriptive, no brand names
-- description: 2-3 sentences, natural language, emphasise commercial use
-- category: Exactly one of: ${CATEGORIES.join(', ')}
-- keywords: Exactly ${keywordCount} lowercase tags, most searchable first
-- colors: 4-6 dominant hex color codes
-- modelRelease: true only if recognisable people are clearly visible
-- propertyRelease: true only if recognisable private property/buildings visible
-- score: 0-100 (90+ excellent, 70-89 good, <70 needs work)`;
+${rules}`;
 }
 
 async function callClaude(
   prompt: string,
-  image: { data: string; mediaType: string } | null
+  images: { data: string; mediaType: string }[],
+  model: 'haiku' | 'sonnet'
 ): Promise<string> {
-  console.log('[generateMetadata] calling edge function...');
+  console.log('[generateMetadata] calling edge function with model:', model, `images: ${images.length}`);
   const { data, error } = await supabase.functions.invoke('generate-metadata', {
-    body: { prompt, image },
+    body: { prompt, images, model },
   });
 
   console.log('[generateMetadata] response:', { data, error });
@@ -108,47 +136,117 @@ function parseResponse(raw: string): Record<string, any> {
 
 export async function generateMetadata(
   files: MediaFile[],
-  onProgress: (n: number) => void
+  onProgress: (n: number) => void,
+  batchId?: string,
+  customInstruction?: string,
 ): Promise<MetadataResult[]> {
-  const { keywordCount, selectedPlatforms } = useSettingsStore.getState();
+  const { keywordCount, selectedPlatforms, plan, autoKeywords, releaseDetect, colorPalette } = useSettingsStore.getState();
+  const model: 'haiku' | 'sonnet' = plan === 'pro' ? 'sonnet' : 'haiku';
   const results: MetadataResult[] = [];
+
+  // Fetch user once for storage uploads
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user ?? null;
 
   for (let i = 0; i < files.length; i++) {
     const file = files[i];
 
-    // Only send image to vision for photo/png with a local URI
-    let image: { data: string; mediaType: string } | null = null;
     const isImage = file.type === 'photo' || file.type === 'png';
+    const isVideo = file.type === 'video';
     const hasLocalUri =
       file.uri && (file.uri.startsWith('blob:') || file.uri.startsWith('file://') || file.uri.startsWith('data:'));
 
+    let images: { data: string; mediaType: string }[] = [];
+
     if (isImage && hasLocalUri) {
-      image = await readImageAsBase64(file.uri);
+      // Single image analysis
+      const img = await readImageAsBase64(file.uri);
+      if (img) images = [img];
+    } else if (isVideo && hasLocalUri) {
+      // Multi-frame video analysis (native only; web returns [])
+      const frameUris = await extractVideoFrames(file.uri);
+      const frameImages = await Promise.all(frameUris.map((u) => readImageAsBase64(u)));
+      images = frameImages.filter(Boolean) as { data: string; mediaType: string }[];
     }
 
-    const prompt = buildPrompt(file, keywordCount);
-    const raw = await callClaude(prompt, image);
+    const prompt = buildPrompt(file, keywordCount, autoKeywords, releaseDetect, colorPalette, images.length, customInstruction);
+    const raw = await callClaude(prompt, images, model);
     const parsed = parseResponse(raw);
 
+    const resultId = uuid();
+
+    // Persist the preview URI so it survives page reload
+    let persistedFile = file;
+    if (hasLocalUri && user) {
+      if (isImage) {
+        const mediaType = images[0]?.mediaType ?? 'image/jpeg';
+        const storageUrl = await uploadThumb(file.uri, user.id, resultId, mediaType);
+        if (storageUrl) {
+          persistedFile = { ...file, uri: storageUrl };
+        } else if (Platform.OS === 'web') {
+          // Fallback: in-session data URI (not persisted to localStorage, stripped by partialize)
+          const dataUri = await createDataThumb(file.uri, 1200);
+          if (dataUri) persistedFile = { ...file, uri: dataUri };
+        }
+      } else if (file.type === 'video') {
+        const thumbUri = await extractVideoThumb(file.uri);
+        if (thumbUri) {
+          const storageUrl = await uploadThumb(thumbUri, user.id, resultId, 'image/jpeg');
+          if (storageUrl) persistedFile = { ...file, uri: storageUrl };
+        }
+      }
+    }
+
     results.push({
-      id: uuid(),
+      id: resultId,
       fileId: file.id,
-      file,
+      file: persistedFile,
       title: parsed.title ?? file.name.replace(/\.[^.]+$/, ''),
       description: parsed.description ?? '',
       category: CATEGORIES.includes(parsed.category) ? parsed.category : 'Nature & Landscapes',
-      keywords: Array.isArray(parsed.keywords) ? parsed.keywords.map(String) : [],
-      colors: Array.isArray(parsed.colors) ? parsed.colors.map(String) : [],
-      modelRelease: parsed.modelRelease === true,
-      propertyRelease: parsed.propertyRelease === true,
+      keywords: autoKeywords && Array.isArray(parsed.keywords) ? parsed.keywords.map((k) => String(k).toLowerCase().trim()) : [],
+      keywordScores: autoKeywords && parsed.keywordScores && typeof parsed.keywordScores === 'object' ? parsed.keywordScores : {},
+      colors: colorPalette && Array.isArray(parsed.colors) ? parsed.colors.map(String) : [],
+      modelRelease: releaseDetect ? parsed.modelRelease === true : false,
+      propertyRelease: releaseDetect ? parsed.propertyRelease === true : false,
       score: typeof parsed.score === 'number' ? Math.min(100, Math.max(0, parsed.score)) : 75,
       platforms: selectedPlatforms,
       createdAt: new Date(),
       status: 'done',
+      batchId,
     });
 
     onProgress(Math.round(((i + 1) / files.length) * 100));
   }
 
   return results;
+}
+
+export async function generateTitleVariations(
+  file: MediaFile,
+  currentTitle: string,
+  description: string,
+  keywords: string[],
+): Promise<string[]> {
+  const { plan } = useSettingsStore.getState();
+  const model: 'haiku' | 'sonnet' = plan === 'pro' ? 'sonnet' : 'haiku';
+
+  const prompt = `Generate 3 alternative titles for a stock media asset.
+
+Filename: ${file.name}
+Current title: "${currentTitle}"
+Description: "${description}"
+Top keywords: ${keywords.slice(0, 10).join(', ')}
+
+Return ONLY valid JSON (no markdown): {"variations": ["title1", "title2", "title3"]}
+Rules:
+- Each title max 100 chars, no brand names
+- Each variation should have a different angle or emphasis
+- Optimize for stock media discoverability on Shutterstock and Adobe Stock
+- Do not repeat the current title`;
+
+  const raw = await callClaude(prompt, [], model);
+  const parsed = parseResponse(raw);
+  if (Array.isArray(parsed.variations)) return parsed.variations.map(String).slice(0, 3);
+  return [];
 }

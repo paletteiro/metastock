@@ -19,12 +19,17 @@ import { useTheme } from '../hooks/useTheme';
 import { supabase } from '../lib/supabase';
 import { useAuthStore } from '../store/authStore';
 import { useAppStore } from '../store/appStore';
+import { useSettingsStore } from '../store/settingsStore';
+import { initializePurchases } from '../lib/purchases';
 
 SplashScreen.preventAutoHideAsync();
+initializePurchases();
 
 function AuthGate() {
   const { session, initialized, setSession } = useAuthStore();
   const loadResults = useAppStore((s) => s.loadResults);
+  const hasSeenOnboarding = useSettingsStore((s) => s.hasSeenOnboarding);
+  const loadSubscription = useSettingsStore((s) => s.loadSubscription);
   const segments = useSegments();
   const router = useRouter();
 
@@ -32,12 +37,18 @@ function AuthGate() {
   useEffect(() => {
     supabase.auth.getSession().then(({ data: { session } }) => {
       setSession(session);
-      if (session) loadResults();
+      if (session) {
+        loadResults();
+        loadSubscription();
+      }
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       setSession(session);
-      if (session) loadResults();
+      if (session) {
+        loadResults();
+        loadSubscription();
+      }
     });
 
     return () => subscription.unsubscribe();
@@ -48,13 +59,29 @@ function AuthGate() {
     if (!initialized) return;
 
     const onLoginScreen = segments[0] === 'login';
+    const onOnboardingScreen = segments[0] === 'onboarding';
+    const onPaymentSuccess = segments[0] === 'payment-success';
 
-    if (!session && !onLoginScreen) {
-      router.replace('/login');
-    } else if (session && onLoginScreen) {
-      router.replace('/(tabs)');
+    // Logged-in user on login screen → go to app
+    if (session && onLoginScreen) {
+      router.replace(hasSeenOnboarding ? '/(tabs)' : '/onboarding');
+      return;
     }
-  }, [session, initialized, segments]);
+
+    // Logged-in user already finished onboarding → skip it
+    if (session && onOnboardingScreen && hasSeenOnboarding) {
+      router.replace('/(tabs)');
+      return;
+    }
+
+    // New user (no onboarding yet) → show onboarding first, regardless of login state
+    if (!hasSeenOnboarding && !onOnboardingScreen && !onLoginScreen && !onPaymentSuccess) {
+      router.replace('/onboarding');
+      return;
+    }
+
+    // No more forced redirect to /login — guests can browse the app freely
+  }, [session, initialized, segments, hasSeenOnboarding]);
 
   return null;
 }
@@ -104,11 +131,14 @@ function RootLayoutInner() {
             }}
           >
             <Stack.Screen name="login" />
+            <Stack.Screen name="onboarding" />
             <Stack.Screen name="(tabs)" />
             <Stack.Screen
               name="result/[id]"
               options={{ animation: 'slide_from_bottom', presentation: 'modal' }}
             />
+            <Stack.Screen name="payment-success" />
+            <Stack.Screen name="privacy" />
           </Stack>
         </>
       )}

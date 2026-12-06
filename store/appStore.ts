@@ -1,5 +1,8 @@
 import { create } from 'zustand';
+import { persist, createJSONStorage } from 'zustand/middleware';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase } from '../lib/supabase';
+import { deleteThumb } from '../lib/uploadThumb';
 
 export type MediaType = 'photo' | 'video' | 'vector' | 'png';
 export type StatusType = 'idle' | 'processing' | 'done' | 'error';
@@ -21,6 +24,7 @@ export interface MetadataResult {
   description: string;
   category: string;
   keywords: string[];
+  keywordScores: Record<string, number>;
   colors: string[];
   modelRelease: boolean;
   propertyRelease: boolean;
@@ -28,6 +32,7 @@ export interface MetadataResult {
   platforms: string[];
   createdAt: Date;
   status: StatusType;
+  batchId?: string;
 }
 
 function rowToResult(row: any): MetadataResult {
@@ -39,6 +44,7 @@ function rowToResult(row: any): MetadataResult {
     description: row.description,
     category: row.category,
     keywords: row.keywords ?? [],
+    keywordScores: row.keyword_scores ?? {},
     colors: row.colors ?? [],
     modelRelease: row.model_release,
     propertyRelease: row.property_release,
@@ -46,6 +52,7 @@ function rowToResult(row: any): MetadataResult {
     platforms: row.platforms ?? [],
     createdAt: new Date(row.created_at),
     status: row.status as StatusType,
+    batchId: row.batch_id ?? undefined,
   };
 }
 
@@ -59,7 +66,7 @@ interface AppStore {
   // Results
   results: MetadataResult[];
   loadResults: () => Promise<void>;
-  addResult: (result: MetadataResult) => void;
+  addResult: (result: MetadataResult) => Promise<void>;
   updateResult: (id: string, partial: Partial<MetadataResult>) => void;
   deleteResult: (id: string) => void;
   clearResults: () => void;
@@ -75,7 +82,9 @@ interface AppStore {
   setProgress: (val: number) => void;
 }
 
-export const useAppStore = create<AppStore>((set) => ({
+export const useAppStore = create<AppStore>()(
+  persist(
+  (set) => ({
   pendingFiles: [],
   addFiles: (files) =>
     set((s) => ({ pendingFiles: [...s.pendingFiles, ...files] })),
@@ -86,44 +95,53 @@ export const useAppStore = create<AppStore>((set) => ({
   results: [],
 
   loadResults: async () => {
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return;
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) return;
 
     const { data, error } = await supabase
       .from('results')
       .select('*')
-      .eq('user_id', user.id)
+      .eq('user_id', session.user.id)
       .order('created_at', { ascending: false });
 
     if (error || !data) return;
-    set({ results: data.map(rowToResult) });
+    const dbResults = data.map(rowToResult);
+    const dbIds = new Set(dbResults.map((r) => r.id));
+    set((s) => {
+      // Keep local-only results (not yet synced to DB) + DB results
+      const localOnly = s.results.filter((r) => !dbIds.has(r.id));
+      return { results: [...dbResults, ...localOnly] };
+    });
   },
 
-  addResult: (result) => {
+  addResult: async (result) => {
     set((s) => ({ results: [result, ...s.results] }));
 
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user) return;
-      return supabase.from('results').insert({
-        id: result.id,
-        user_id: user.id,
-        file_id: result.fileId,
-        file: result.file,
-        title: result.title,
-        description: result.description,
-        category: result.category,
-        keywords: result.keywords,
-        colors: result.colors,
-        model_release: result.modelRelease,
-        property_release: result.propertyRelease,
-        score: result.score,
-        platforms: result.platforms,
-        created_at: result.createdAt.toISOString(),
-        status: result.status,
-      }).then(({ error }) => {
-        if (error) console.error('[appStore] insert error:', error.message);
-      });
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.user) {
+      console.error('[addResult] no session, skipping insert');
+      return;
+    }
+    const { error } = await supabase.from('results').insert({
+      id: result.id,
+      user_id: session.user.id,
+      file_id: result.fileId,
+      file: result.file,
+      title: result.title,
+      description: result.description,
+      category: result.category,
+      keywords: result.keywords,
+      keyword_scores: result.keywordScores,
+      colors: result.colors,
+      model_release: result.modelRelease,
+      property_release: result.propertyRelease,
+      score: result.score,
+      platforms: result.platforms,
+      created_at: result.createdAt.toISOString(),
+      status: result.status,
+      batch_id: result.batchId ?? null,
     });
+    if (error) console.error('[addResult] insert failed:', error.message, error.details, error.hint);
   },
 
   updateResult: (id, partial) => {
@@ -135,6 +153,7 @@ export const useAppStore = create<AppStore>((set) => ({
     if (partial.title !== undefined) updates.title = partial.title;
     if (partial.description !== undefined) updates.description = partial.description;
     if (partial.keywords !== undefined) updates.keywords = partial.keywords;
+    if (partial.keywordScores !== undefined) updates.keyword_scores = partial.keywordScores;
     if (partial.colors !== undefined) updates.colors = partial.colors;
     if (partial.platforms !== undefined) updates.platforms = partial.platforms;
     if (partial.modelRelease !== undefined) updates.model_release = partial.modelRelease;
@@ -150,6 +169,10 @@ export const useAppStore = create<AppStore>((set) => ({
   },
 
   deleteResult: (id) => {
+    // Grab user + result before removing from state
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (user) deleteThumb(user.id, id);
+    });
     set((s) => ({ results: s.results.filter((r) => r.id !== id) }));
     supabase.from('results').delete().eq('id', id).then(({ error }) => {
       if (error) console.error('[appStore] delete error:', error.message);
@@ -158,11 +181,17 @@ export const useAppStore = create<AppStore>((set) => ({
 
   clearResults: () => {
     set({ results: [] });
-    supabase.auth.getUser().then(({ data: { user } }) => {
+    supabase.auth.getUser().then(async ({ data: { user } }) => {
       if (!user) return;
-      return supabase.from('results').delete().eq('user_id', user.id).then(({ error }) => {
-        if (error) console.error('[appStore] clearResults error:', error.message);
-      });
+      // Delete DB rows
+      const { error } = await supabase.from('results').delete().eq('user_id', user.id);
+      if (error) console.error('[appStore] clearResults error:', error.message);
+      // Delete all storage thumbs for this user
+      const { data: files } = await supabase.storage.from('media-thumbs').list(user.id);
+      if (files && files.length > 0) {
+        const paths = files.map((f) => `${user.id}/${f.name}`);
+        await supabase.storage.from('media-thumbs').remove(paths);
+      }
     });
   },
 
@@ -173,4 +202,27 @@ export const useAppStore = create<AppStore>((set) => ({
   generationProgress: 0,
   setGenerating: (val) => set({ isGenerating: val }),
   setProgress: (val) => set({ generationProgress: val }),
-}));
+  }),
+  {
+    name: 'metastock-results-v2',
+    storage: createJSONStorage(() => AsyncStorage),
+    partialize: (state) => ({
+      results: state.results.map((r) => ({
+        ...r,
+        file: {
+          ...r.file,
+          // Keep only Supabase storage URLs; blob/data URIs don't survive reload
+          uri: r.file.uri?.startsWith('https://') ? r.file.uri : '',
+        },
+      })),
+    }),
+    onRehydrateStorage: () => (state) => {
+      if (state?.results) {
+        state.results = state.results.map((r) => ({
+          ...r,
+          createdAt: new Date(r.createdAt),
+        }));
+      }
+    },
+  }
+));

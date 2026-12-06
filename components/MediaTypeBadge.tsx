@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, Text, StyleSheet, TouchableOpacity, Image } from 'react-native';
 import { Radius, Typography, ColorPalette } from '../constants/theme';
 import { useTheme } from '../hooks/useTheme';
@@ -60,12 +60,41 @@ export function StatusBadge({ status }: { status: 'idle' | 'processing' | 'done'
 // ── FileThumb ─────────────────────────────────────────────────
 export function FileThumb({ file, onRemove }: { file: MediaFile; onRemove: () => void }) {
   const { colors } = useTheme();
+  const [imgError, setImgError] = useState(false);
+  const [videoThumb, setVideoThumb] = useState<string | null>(null);
   const typeIcons: Record<string, string> = { photo: '◉', video: '▶', vector: '◈', png: '◻' };
+
+  const isImageType = file.type === 'photo' || file.type === 'png';
+  const isVideoType = file.type === 'video';
+
+  useEffect(() => {
+    if (!isVideoType || !file.uri) return;
+    setVideoThumb(null);
+    import('../lib/extractVideoThumb').then(({ extractVideoThumb }) => {
+      extractVideoThumb(file.uri).then(setVideoThumb);
+    });
+  }, [file.uri, isVideoType]);
+
+  const previewUri = isImageType ? file.uri : isVideoType ? videoThumb : null;
+  const showPreview = !!previewUri && !imgError;
+
   return (
     <View style={{ width: 72, marginRight: 10, alignItems: 'center', gap: 5 }}>
       <View style={{ width: 72, height: 72, borderRadius: Radius.md, backgroundColor: colors.surfaceHigh, borderWidth: 0.5, borderColor: colors.border, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' }}>
-        {file.uri && file.uri.startsWith('file://') ? (
-          <Image source={{ uri: file.uri }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+        {showPreview ? (
+          <>
+            <Image
+              source={{ uri: previewUri! }}
+              style={{ width: '100%', height: '100%' }}
+              resizeMode="cover"
+              onError={() => setImgError(true)}
+            />
+            {isVideoType && (
+              <View style={{ position: 'absolute', width: 24, height: 24, borderRadius: 12, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{ fontSize: 10, color: '#fff' }}>▶</Text>
+              </View>
+            )}
+          </>
         ) : (
           <Text style={{ fontSize: 22, color: colors.textSecondary }}>{typeIcons[file.type] ?? '◉'}</Text>
         )}

@@ -1,5 +1,59 @@
 import { MetadataResult } from '../store/appStore';
 
+// ── JSON export ──────────────────────────────────────────────
+export function generateJSON(rows: MetadataResult[]): string {
+  const data = rows.map((r) => ({
+    filename: r.file.name,
+    title: r.title,
+    description: r.description,
+    category: r.category,
+    keywords: r.keywords,
+    colors: r.colors,
+    modelRelease: r.modelRelease,
+    propertyRelease: r.propertyRelease,
+    score: r.score,
+    platforms: r.platforms,
+    createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt),
+  }));
+  return JSON.stringify(data, null, 2);
+}
+
+// ── XML export ───────────────────────────────────────────────
+function xmlEsc(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;');
+}
+
+export function generateXML(rows: MetadataResult[]): string {
+  const items = rows.map((r) => {
+    const keywords = r.keywords.map((k) => `      <keyword>${xmlEsc(k)}</keyword>`).join('\n');
+    const colors = r.colors.map((c) => `      <color>${xmlEsc(c)}</color>`).join('\n');
+    const platforms = r.platforms.map((p) => `      <platform>${xmlEsc(p)}</platform>`).join('\n');
+    const createdAt = r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt);
+    return [
+      '  <asset>',
+      `    <filename>${xmlEsc(r.file.name)}</filename>`,
+      `    <title>${xmlEsc(r.title)}</title>`,
+      `    <description>${xmlEsc(r.description)}</description>`,
+      `    <category>${xmlEsc(r.category)}</category>`,
+      `    <keywords>\n${keywords}\n    </keywords>`,
+      `    <colors>\n${colors}\n    </colors>`,
+      `    <modelRelease>${r.modelRelease}</modelRelease>`,
+      `    <propertyRelease>${r.propertyRelease}</propertyRelease>`,
+      `    <score>${r.score}</score>`,
+      `    <platforms>\n${platforms}\n    </platforms>`,
+      `    <createdAt>${createdAt}</createdAt>`,
+      '  </asset>',
+    ].join('\n');
+  }).join('\n');
+
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<assets>\n${items}\n</assets>`;
+}
+
 // ── Adobe Stock category number mapping ─────────────────────
 const ADOBE_CATEGORY_MAP: Record<string, number> = {
   'Animals & Wildlife':      1,
@@ -60,9 +114,23 @@ export function generateDepositphotosCSV(rows: MetadataResult[]): string {
   return [header, ...lines].join('\n');
 }
 
+// ── Dreamstime CSV ───────────────────────────────────────────
+// Format: Filename,Title,Description,Keywords (space-separated)
+export function generateDreamstimeCSV(rows: MetadataResult[]): string {
+  const header = 'Filename,Title,Description,Keywords';
+  const lines = rows.map((r) => [
+    r.file.name,
+    esc(r.title),
+    esc(r.description),
+    esc(r.keywords.join(' ')),
+  ].join(','));
+  return [header, ...lines].join('\n');
+}
+
 export function generateCSVForPlatform(rows: MetadataResult[], platform: string): string {
   if (platform === 'Adobe Stock') return generateAdobeCSV(rows);
   if (platform === 'Depositphotos') return generateDepositphotosCSV(rows);
+  if (platform === 'Dreamstime') return generateDreamstimeCSV(rows);
   return generateShutterstockCSV(rows);
 }
 

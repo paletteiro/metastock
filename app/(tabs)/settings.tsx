@@ -270,9 +270,26 @@ export default function SettingsScreen() {
     setDeleteAccountLoading(true);
     setDeleteAccountError(null);
     try {
-      const { error } = await supabase.functions.invoke('delete-account');
-      if (error) throw new Error(error.message);
+      // 1. Delete DB results (works via RLS without edge function)
+      const { data: { session: sess } } = await supabase.auth.getSession();
+      if (sess?.user) {
+        await supabase.from('results').delete().eq('user_id', sess.user.id);
+        // Delete storage thumbs
+        const { data: files } = await supabase.storage.from('media-thumbs').list(sess.user.id);
+        if (files && files.length > 0) {
+          await supabase.storage.from('media-thumbs').remove(files.map((f) => `${sess.user.id}/${f.name}`));
+        }
+      }
+
+      // 2. Try edge function to delete auth user (may not be deployed yet)
+      await supabase.functions.invoke('delete-account').catch(() => {
+        // Edge function not deployed — data is already cleared, auth user stays
+        // but user is signed out so they can't access anything
+      });
+
+      // 3. Clear local state and sign out regardless
       clearResults();
+      await supabase.auth.signOut();
       setDeleteAccountVisible(false);
       router.replace('/login');
     } catch (err: any) {

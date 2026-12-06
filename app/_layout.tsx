@@ -139,6 +139,8 @@ function RootLayoutInner() {
             />
             <Stack.Screen name="payment-success" />
             <Stack.Screen name="privacy" />
+            <Stack.Screen name="tos" />
+            <Stack.Screen name="upgrade" />
           </Stack>
         </>
       )}

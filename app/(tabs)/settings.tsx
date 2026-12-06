@@ -257,6 +257,29 @@ export default function SettingsScreen() {
     });
   };
 
+  const [deleteAccountLoading, setDeleteAccountLoading] = useState(false);
+
+  const handleDeleteAccount = () => {
+    setConfirmModal({
+      title: 'Delete account',
+      message: 'This will permanently delete your account, all history, and all stored data. This cannot be undone.',
+      confirmText: 'Delete my account',
+      onConfirm: async () => {
+        setDeleteAccountLoading(true);
+        try {
+          const { error } = await supabase.functions.invoke('delete-account');
+          if (error) throw new Error(error.message);
+          clearResults();
+          router.replace('/login');
+        } catch (err: any) {
+          Alert.alert('Error', err.message ?? 'Could not delete account. Please contact metastock.creative@gmail.com');
+        } finally {
+          setDeleteAccountLoading(false);
+        }
+      },
+    });
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={['top']}>
       {/* Hidden web file input */}
@@ -559,9 +582,19 @@ export default function SettingsScreen() {
           <RowLink label="Clear all history" sub="Cannot be undone" right="›" onPress={handleClearHistory} styles={styles} />
           <View style={styles.rowDivider} />
           {session ? (
-            <TouchableOpacity style={styles.row} onPress={handleSignOut} activeOpacity={0.7}>
-              <Text style={[styles.rowLabel, { color: colors.red }]}>Sign out</Text>
-            </TouchableOpacity>
+            <>
+              <TouchableOpacity style={styles.row} onPress={handleSignOut} activeOpacity={0.7}>
+                <Text style={[styles.rowLabel, { color: colors.red }]}>Sign out</Text>
+              </TouchableOpacity>
+              <View style={styles.rowDivider} />
+              <TouchableOpacity style={styles.row} onPress={handleDeleteAccount} activeOpacity={0.7} disabled={deleteAccountLoading}>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.rowLabel, { color: colors.red }]}>Delete account</Text>
+                  <Text style={styles.rowSub}>Permanently delete all data</Text>
+                </View>
+                {deleteAccountLoading && <ActivityIndicator size="small" color={colors.red} />}
+              </TouchableOpacity>
+            </>
           ) : (
             <TouchableOpacity style={styles.row} onPress={() => router.push('/login')} activeOpacity={0.7}>
               <Text style={[styles.rowLabel, { color: colors.violet }]}>Sign in / Create account</Text>
@@ -569,9 +602,15 @@ export default function SettingsScreen() {
           )}
         </Section>
 
-        <TouchableOpacity onPress={() => router.push('/privacy')} activeOpacity={0.7} style={styles.privacyLink}>
-          <Text style={styles.privacyLinkText}>Privacy Policy</Text>
-        </TouchableOpacity>
+        <View style={styles.footerLinks}>
+          <TouchableOpacity onPress={() => router.push('/privacy')} activeOpacity={0.7}>
+            <Text style={styles.footerLinkText}>Privacy Policy</Text>
+          </TouchableOpacity>
+          <Text style={styles.footerDot}>·</Text>
+          <TouchableOpacity onPress={() => router.push('/tos')} activeOpacity={0.7}>
+            <Text style={styles.footerLinkText}>Terms of Service</Text>
+          </TouchableOpacity>
+        </View>
         <Text style={styles.version}>MetaStock v1.0.0 · Made for microstocker</Text>
       </ScrollView>
     </SafeAreaView>
@@ -664,8 +703,9 @@ function createStyles(c: ColorPalette) {
     modalConfirmBtn: { flex: 2, backgroundColor: '#c0392b', borderRadius: Radius.lg, paddingVertical: 13, alignItems: 'center' },
     modalConfirmText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
 
-    privacyLink: { alignItems: 'center', paddingVertical: 6 },
-    privacyLinkText: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, textDecorationLine: 'underline' },
+    footerLinks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 6 },
+    footerLinkText: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, textDecorationLine: 'underline' },
+    footerDot: { fontSize: 12, color: c.textTertiary },
     version: { textAlign: 'center', fontSize: 11, fontFamily: Typography.body, color: c.textTertiary, marginTop: 4 },
   });
 }

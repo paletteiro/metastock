@@ -257,27 +257,29 @@ export default function SettingsScreen() {
     });
   };
 
+  const [deleteAccountVisible, setDeleteAccountVisible] = useState(false);
   const [deleteAccountLoading, setDeleteAccountLoading] = useState(false);
+  const [deleteAccountError, setDeleteAccountError] = useState<string | null>(null);
 
   const handleDeleteAccount = () => {
-    setConfirmModal({
-      title: 'Delete account',
-      message: 'This will permanently delete your account, all history, and all stored data. This cannot be undone.',
-      confirmText: 'Delete my account',
-      onConfirm: async () => {
-        setDeleteAccountLoading(true);
-        try {
-          const { error } = await supabase.functions.invoke('delete-account');
-          if (error) throw new Error(error.message);
-          clearResults();
-          router.replace('/login');
-        } catch (err: any) {
-          Alert.alert('Error', err.message ?? 'Could not delete account. Please contact metastock.creative@gmail.com');
-        } finally {
-          setDeleteAccountLoading(false);
-        }
-      },
-    });
+    setDeleteAccountError(null);
+    setDeleteAccountVisible(true);
+  };
+
+  const confirmDeleteAccount = async () => {
+    setDeleteAccountLoading(true);
+    setDeleteAccountError(null);
+    try {
+      const { error } = await supabase.functions.invoke('delete-account');
+      if (error) throw new Error(error.message);
+      clearResults();
+      setDeleteAccountVisible(false);
+      router.replace('/login');
+    } catch (err: any) {
+      setDeleteAccountError(err.message ?? 'Could not delete account. Please contact metastock.creative@gmail.com');
+    } finally {
+      setDeleteAccountLoading(false);
+    }
   };
 
   return (
@@ -292,6 +294,36 @@ export default function SettingsScreen() {
           onChange={handleWebFileChange}
         />
       )}
+
+      {/* Delete account modal — stays open during async, shows loading + error */}
+      <Modal visible={deleteAccountVisible} transparent animationType="fade" onRequestClose={() => !deleteAccountLoading && setDeleteAccountVisible(false)}>
+        <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => !deleteAccountLoading && setDeleteAccountVisible(false)} />
+        <View style={styles.modalSheet}>
+          <Text style={styles.modalTitle}>Delete account</Text>
+          <Text style={styles.modalMessage}>
+            This will permanently delete your account, all history, and stored data. This cannot be undone.
+          </Text>
+          {deleteAccountError && (
+            <Text style={styles.modalError}>{deleteAccountError}</Text>
+          )}
+          <View style={styles.modalActions}>
+            <TouchableOpacity style={styles.modalCancelBtn} onPress={() => setDeleteAccountVisible(false)} activeOpacity={0.8} disabled={deleteAccountLoading}>
+              <Text style={styles.modalCancelText}>Cancel</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.modalConfirmBtn, deleteAccountLoading && { opacity: 0.7 }]}
+              onPress={confirmDeleteAccount}
+              activeOpacity={0.85}
+              disabled={deleteAccountLoading}
+            >
+              {deleteAccountLoading
+                ? <ActivityIndicator size="small" color="#fff" />
+                : <Text style={styles.modalConfirmText}>Delete my account</Text>
+              }
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={!!confirmModal} transparent animationType="fade" onRequestClose={() => setConfirmModal(null)}>
         <TouchableOpacity style={styles.modalOverlay} activeOpacity={1} onPress={() => setConfirmModal(null)} />
@@ -702,6 +734,7 @@ function createStyles(c: ColorPalette) {
     modalCancelText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: c.textSecondary },
     modalConfirmBtn: { flex: 2, backgroundColor: '#c0392b', borderRadius: Radius.lg, paddingVertical: 13, alignItems: 'center' },
     modalConfirmText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
+    modalError: { fontSize: 12, fontFamily: Typography.body, color: c.red, lineHeight: 18 },
 
     footerLinks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 6 },
     footerLinkText: { fontSize: 12, fontFamily: Typography.body, color: c.textTertiary, textDecorationLine: 'underline' },

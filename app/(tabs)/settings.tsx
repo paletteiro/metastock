@@ -116,6 +116,7 @@ export default function SettingsScreen() {
     setKeywordCount,
     setCsvPlatform,
     setThemeMode,
+    resetAccount,
   } = useSettingsStore();
   const isPro = plan === 'pro';
 
@@ -251,6 +252,8 @@ export default function SettingsScreen() {
       message: 'Are you sure you want to sign out of MetaStock?',
       confirmText: 'Sign out',
       onConfirm: async () => {
+        clearResults();
+        resetAccount();
         await supabase.auth.signOut();
         router.replace('/login');
       },
@@ -289,6 +292,7 @@ export default function SettingsScreen() {
 
       // 3. Clear local state and sign out regardless
       clearResults();
+      resetAccount();
       await supabase.auth.signOut();
       setDeleteAccountVisible(false);
       router.replace('/login');

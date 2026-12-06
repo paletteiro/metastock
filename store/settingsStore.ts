@@ -32,6 +32,8 @@ interface SettingsStore {
   serverCreditsRef: number;
   /** Syncs plan + credits from Supabase (used on web after Stripe payment). */
   loadSubscription: () => Promise<void>;
+  /** Resets account-specific state (plan, credits) — call on account deletion or sign-out to new account. */
+  resetAccount: () => void;
 }
 
 export const useSettingsStore = create<SettingsStore>()(
@@ -53,6 +55,7 @@ export const useSettingsStore = create<SettingsStore>()(
       setPlan: (val) => set({ plan: val }),
       addCredits: (amount) => set((s) => ({ credits: s.credits + amount })),
       spendCredits: (amount) => set((s) => ({ credits: Math.max(0, s.credits - amount) })),
+      resetAccount: () => set({ plan: 'free', credits: 30, serverCreditsRef: 0 }),
       togglePlatform: (platform) =>
         set((s) => ({
           selectedPlatforms: s.selectedPlatforms.includes(platform)

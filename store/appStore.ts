@@ -211,8 +211,10 @@ export const useAppStore = create<AppStore>()(
         ...r,
         file: {
           ...r.file,
-          // Keep only Supabase storage URLs; blob/data URIs don't survive reload
-          uri: r.file.uri?.startsWith('https://') ? r.file.uri : '',
+          // Keep https:// (Supabase) and data: URIs; strip blob:/file:// which don't survive reload
+          uri: (r.file.uri?.startsWith('https://') || r.file.uri?.startsWith('data:'))
+            ? r.file.uri
+            : '',
         },
       })),
     }),

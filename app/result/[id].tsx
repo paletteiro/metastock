@@ -143,6 +143,7 @@ export default function ResultScreen() {
   const [titleVariantsLoading, setTitleVariantsLoading] = useState(false);
 
   const handleGenerateTitleVariants = async () => {
+    if (!result) return;
     setTitleVariantsLoading(true);
     try {
       const variants = await generateTitleVariations(result.file, editTitle, editDesc, keywords);

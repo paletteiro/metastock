@@ -177,22 +177,32 @@ export async function generateMetadata(
 
     // Persist the preview URI so it survives page reload
     let persistedFile = file;
-    if (hasLocalUri && user) {
+    if (hasLocalUri) {
       if (isImage) {
         const mediaType = images[0]?.mediaType ?? 'image/jpeg';
-        const storageUrl = await uploadThumb(file.uri, user.id, resultId, mediaType);
+        // Try Supabase storage first (logged-in users only)
+        const storageUrl = user
+          ? await uploadThumb(file.uri, user.id, resultId, mediaType)
+          : null;
         if (storageUrl) {
           persistedFile = { ...file, uri: storageUrl };
         } else if (Platform.OS === 'web') {
-          // Fallback: in-session data URI (not persisted to localStorage, stripped by partialize)
-          const dataUri = await createDataThumb(file.uri, 1200);
+                    // Fallback: data URI (800px, multi-step sharp) — safe to persist in localStorage
+          const dataUri = await createDataThumb(file.uri, 800);
           if (dataUri) persistedFile = { ...file, uri: dataUri };
         }
       } else if (file.type === 'video') {
         const thumbUri = await extractVideoThumb(file.uri);
         if (thumbUri) {
-          const storageUrl = await uploadThumb(thumbUri, user.id, resultId, 'image/jpeg');
-          if (storageUrl) persistedFile = { ...file, uri: storageUrl };
+          const storageUrl = user
+            ? await uploadThumb(thumbUri, user.id, resultId, 'image/jpeg')
+            : null;
+          if (storageUrl) {
+            persistedFile = { ...file, uri: storageUrl };
+          } else if (Platform.OS === 'web') {
+            const dataUri = await createDataThumb(thumbUri, 800);
+            if (dataUri) persistedFile = { ...file, uri: dataUri };
+          }
         }
       }
     }

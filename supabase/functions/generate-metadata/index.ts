@@ -64,7 +64,7 @@ Deno.serve(async (req) => {
   } catch (err: any) {
     console.error('Edge function error:', err.message);
     return new Response(JSON.stringify({ error: err.message }), {
-      status: 500,
+      status: 200,
       headers: { ...corsHeaders, 'content-type': 'application/json' },
     });
   }

@@ -29,7 +29,7 @@ const SLIDES = [
   {
     icon: '◈',
     iconColor: 'amber' as const,
-    title: '10 free coins\nto get you started',
+    title: '30 free coins\nto get you started',
     body: 'Each generation costs 1 coin. Start free, buy more anytime, or upgrade to Pro for unlimited generations with enhanced AI quality.',
   },
 ];

@@ -43,6 +43,7 @@ export default function GenerateScreen() {
   const [urlText, setUrlText] = useState('');
   const [activeType, setActiveType] = useState<'photo' | 'video' | 'vector'>('photo');
   const [mode, setMode] = useState<'single' | 'batch'>('single');
+  const [generateError, setGenerateError] = useState<string | null>(null);
 
   const fileCost = (type: string) => type === 'video' ? 2 : 1;
   const creditCost = pendingFiles.length > 0
@@ -157,6 +158,7 @@ export default function GenerateScreen() {
     }
     setGenerating(true);
     setProgress(0);
+    setGenerateError(null);
     try {
       const batchId = mode === 'batch' && pendingFiles.length > 1
         ? Math.random().toString(36).slice(2) + Date.now().toString(36)
@@ -167,7 +169,7 @@ export default function GenerateScreen() {
       clearPending();
       router.push('/history');
     } catch (e: any) {
-      Alert.alert('Generation failed', e?.message ?? 'Something went wrong. Check your API key and try again.');
+      setGenerateError(e?.message ?? 'Something went wrong. Please try again.');
     } finally {
       setGenerating(false);
       setProgress(0);
@@ -286,7 +288,7 @@ export default function GenerateScreen() {
                 ) : !session ? (
                   <View style={styles.signInWrap}>
                     <Text style={styles.signInText}>Sign in to generate metadata</Text>
-                    <Text style={styles.signInSub}>Free account · 10 coins included</Text>
+                    <Text style={styles.signInSub}>Free account · 30 coins included</Text>
                     <TouchableOpacity style={styles.signInBtn} onPress={() => router.push('/login')} activeOpacity={0.85}>
                       <Text style={styles.signInBtnText}>Sign in with Google</Text>
                     </TouchableOpacity>
@@ -409,7 +411,7 @@ export default function GenerateScreen() {
                 ) : !session ? (
                   <View style={styles.signInWrap}>
                     <Text style={styles.signInText}>Sign in to generate metadata</Text>
-                    <Text style={styles.signInSub}>Free account · 10 coins included</Text>
+                    <Text style={styles.signInSub}>Free account · 30 coins included</Text>
                     <TouchableOpacity style={styles.signInBtn} onPress={() => router.push('/login')} activeOpacity={0.85}>
                       <Text style={styles.signInBtnText}>Sign in with Google</Text>
                     </TouchableOpacity>
@@ -431,6 +433,13 @@ export default function GenerateScreen() {
                 )}
               </View>
             )}
+          </View>
+        )}
+
+        {/* Generate error */}
+        {generateError && (
+          <View style={styles.errorBanner}>
+            <Text style={styles.errorBannerText}>⚠ {generateError}</Text>
           </View>
         )}
 
@@ -546,6 +555,8 @@ function createStyles(c: ColorPalette) {
     // Shared generate + progress
     generateBtn: { backgroundColor: c.violet, borderRadius: Radius.lg, paddingVertical: 16, alignItems: 'center', margin: 14, marginTop: 0 },
     generateBtnText: { fontSize: 15, fontFamily: Typography.bodyMedium, color: '#fff' },
+    errorBanner: { marginHorizontal: 14, marginTop: 0, marginBottom: 12, backgroundColor: c.redBg, borderWidth: 0.5, borderColor: c.redDim, borderRadius: Radius.md, paddingVertical: 10, paddingHorizontal: 14 },
+    errorBannerText: { fontSize: 13, fontFamily: Typography.body, color: c.red, lineHeight: 18 },
 
     tipsCard: { backgroundColor: c.surface, borderRadius: Radius.lg, borderWidth: 0.5, borderColor: c.border, padding: 16, gap: 10 },
     tipsTitle: { fontSize: 13, fontFamily: Typography.bodyMedium, color: c.textSecondary, marginBottom: 4 },

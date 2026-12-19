@@ -21,12 +21,15 @@
         "foregroundImage": "./assets/adaptive-icon.png",
         "backgroundColor": "#0F0E17"
       },
-      "package": "com.metastock.app"
+      "package": "com.metastock.app",
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
     },
     "web": {
       "bundler": "metro",
-      "output": "static",
-      "favicon": "./assets/favicon.png"
+      "output": "single",
+      "favicon": "./assets/icons/metastock-favicon-transparent.png"
     },
     "plugins": [
       "expo-router",
@@ -35,6 +38,15 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "router": {
+        "origin": false
+      },
+      "eas": {
+        "projectId": "fc993ae7-4058-4a3e-aaf8-59adf2138c9b"
+      }
+    },
+    "owner": "vetra"
   }
 }

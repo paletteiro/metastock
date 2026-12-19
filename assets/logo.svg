@@ -1,0 +1,15 @@
+<svg width="48" height="48" viewBox="0 0 48 48" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <!-- Background -->
+  <rect width="48" height="48" rx="12.5" fill="#7C6FE0"/>
+  <!-- Geometric M: BL(11,38) → TL(11,10) → Valley(24,22) → TR(37,10) → BR(37,38) -->
+  <path
+    d="M11,38 L11,10 L24,22 L37,10 L37,38"
+    stroke="white"
+    stroke-width="3.6"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    fill="none"
+  />
+  <!-- Meta dot: floats above the two M peaks -->
+  <circle cx="24" cy="5" r="2.4" fill="white" opacity="0.8"/>
+</svg>

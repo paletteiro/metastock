@@ -1,69 +1,40 @@
 import { Tabs } from 'expo-router';
-import { View, Text, StyleSheet } from 'react-native';
-import { Colors, Radius } from '../../constants/theme';
+import { View, Text } from 'react-native';
+import { Radius } from '../../constants/theme';
+import { useTheme } from '../../hooks/useTheme';
+import { LogoMark } from '../../components/LogoMark';
 
-function TabIcon({
-  name,
-  focused,
-  label,
-}: {
-  name: string;
-  focused: boolean;
-  label: string;
-}) {
-  const icons: Record<string, string> = {
-    generate: '✦',
-    history: '◈',
-    settings: '◎',
-  };
+function TabIcon({ name, focused, label }: { name: string; focused: boolean; label: string }) {
+  const { colors } = useTheme();
+  const icons: Record<string, string> = { history: '◈', settings: '◎' };
+  const isGenerate = name === 'generate';
   return (
-    <View style={[styles.tabItem, focused && styles.tabItemActive]}>
-      <Text style={[styles.tabIcon, focused && styles.tabIconActive]}>
-        {icons[name]}
-      </Text>
-      <Text style={[styles.tabLabel, focused && styles.tabLabelActive]}>
+    <View style={[{ alignItems: 'center', gap: 3, paddingHorizontal: 16, paddingVertical: 6, borderRadius: Radius.full }, !isGenerate && focused && { backgroundColor: colors.violetBg }]}>
+      {isGenerate ? (
+        <View style={{ opacity: focused ? 1 : 0.4 }}>
+          <LogoMark size={36} />
+        </View>
+      ) : (
+        <Text style={[{ fontSize: 16, color: colors.textTertiary }, focused && { color: colors.violet }]}>
+          {icons[name]}
+        </Text>
+      )}
+      <Text style={[{ fontSize: 10, color: colors.textTertiary, fontFamily: 'DMSans_500Medium' }, focused && { color: colors.violetLight }]}>
         {label}
       </Text>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  tabItem: {
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-    borderRadius: Radius.full,
-  },
-  tabItemActive: {
-    backgroundColor: Colors.violetBg,
-  },
-  tabIcon: {
-    fontSize: 16,
-    color: Colors.textTertiary,
-  },
-  tabIconActive: {
-    color: Colors.violet,
-  },
-  tabLabel: {
-    fontSize: 10,
-    color: Colors.textTertiary,
-    fontFamily: 'DMSans_500Medium',
-  },
-  tabLabelActive: {
-    color: Colors.violetLight,
-  },
-});
-
 export default function TabLayout() {
+  const { colors } = useTheme();
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
         tabBarStyle: {
-          backgroundColor: Colors.surface,
-          borderTopColor: Colors.border,
+          backgroundColor: colors.surface,
+          borderTopColor: colors.border,
           borderTopWidth: 0.5,
           height: 72,
           paddingBottom: 8,
@@ -72,30 +43,9 @@ export default function TabLayout() {
         tabBarShowLabel: false,
       }}
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          tabBarIcon: ({ focused }) => (
-            <TabIcon name="generate" focused={focused} label="Generate" />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="history"
-        options={{
-          tabBarIcon: ({ focused }) => (
-            <TabIcon name="history" focused={focused} label="History" />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          tabBarIcon: ({ focused }) => (
-            <TabIcon name="settings" focused={focused} label="Settings" />
-          ),
-        }}
-      />
+      <Tabs.Screen name="index" options={{ tabBarIcon: ({ focused }) => <TabIcon name="generate" focused={focused} label="Generate" /> }} />
+      <Tabs.Screen name="history" options={{ tabBarIcon: ({ focused }) => <TabIcon name="history" focused={focused} label="History" /> }} />
+      <Tabs.Screen name="settings" options={{ tabBarIcon: ({ focused }) => <TabIcon name="settings" focused={focused} label="Settings" /> }} />
     </Tabs>
   );
 }

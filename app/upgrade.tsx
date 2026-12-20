@@ -24,29 +24,37 @@ import {
   COIN_PRODUCTS,
 } from '../lib/purchases';
 
+// ── Gumroad product URLs (web) ──
+const GUMROAD_URLS: Record<string, string> = {
+  coins_100:     'https://paletteiro.gumroad.com/l/metastock-coins-100',
+  coins_300:     'https://paletteiro.gumroad.com/l/metastock-coins-300',
+  coins_800:     'https://paletteiro.gumroad.com/l/metastock-coins-800',
+  pro_lifetime:  'https://paletteiro.gumroad.com/l/metastock-pro-lifetime',
+}
+
 // ── Fallback prices (shown on web or if RevenueCat is unconfigured) ──
 const CREDIT_PACKS = [
-  { id: 'coins_100',  coins: 50,   price: '$1.99', perCoin: '$0.040', label: 'Micro' },
-  { id: 'coins_300',  coins: 200,  price: '$3.99', perCoin: '$0.020', label: 'Starter' },
-  { id: 'coins_400',  coins: 400,  price: '$4.99', perCoin: '$0.012', label: 'Standard', popular: true },
-  { id: 'coins_1000', coins: 1000, price: '$9.99', perCoin: '$0.010', label: 'Pro Pack' },
+  { id: 'coins_100', coins: 100, price: '$1.99', perCoin: '$0.020', label: 'Micro' },
+  { id: 'coins_300', coins: 300, price: '$3.99', perCoin: '$0.013', label: 'Starter', popular: true },
+  { id: 'coins_800', coins: 800, price: '$7.99', perCoin: '$0.010', label: 'Best Value' },
 ];
 
 const PRO_PLANS = [
-  { id: 'pro_monthly', label: 'Monthly', price: '$9.99', sub: 'per month', savings: null, trial: '3-day free trial' },
-  { id: 'pro_yearly',  label: 'Yearly',  price: '$59.99', sub: 'per year · $5/mo', savings: 'Save 50%', trial: null },
+  { id: 'pro_lifetime', label: 'Lifetime', price: '$49', sub: 'one-time · forever', savings: 'Limited 100 slots', trial: null },
 ];
 
 export default function UpgradeScreen() {
   const { colors } = useTheme();
   const styles = React.useMemo(() => createStyles(colors), [colors]);
-  const { plan, credits, addCredits, setPlan } = useSettingsStore();
+  const { plan, credits, addCredits, setPlan, loadSubscription } = useSettingsStore();
   const { session } = useAuthStore();
   const isPro = plan === 'pro';
   const [purchasing, setPurchasing] = useState<string | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [offerings, setOfferings] = useState<any>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [showRefresh, setShowRefresh] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
 
   const isNative = Platform.OS === 'ios' || Platform.OS === 'android';
 
@@ -81,8 +89,10 @@ export default function UpgradeScreen() {
           { text: 'Got it!', onPress: () => router.back() },
         ]);
       } else {
-        const { createStripeCheckout } = await import('../lib/stripeWeb');
-        await createStripeCheckout(pack.id as any);
+        const url = GUMROAD_URLS[pack.id];
+        if (!url) throw new Error('Product not found.');
+        (window as any).open(url, '_blank');
+        setShowRefresh(true);
       }
     } catch (err: any) {
       if (!err?.userCancelled) {
@@ -109,8 +119,10 @@ export default function UpgradeScreen() {
           ]);
         }
       } else {
-        const { createStripeCheckout } = await import('../lib/stripeWeb');
-        await createStripeCheckout(planId as any);
+        const url = GUMROAD_URLS[planId];
+        if (!url) throw new Error('Product not found.');
+        (window as any).open(url, '_blank');
+        setShowRefresh(true);
       }
     } catch (err: any) {
       if (!err?.userCancelled) {
@@ -118,6 +130,19 @@ export default function UpgradeScreen() {
       }
     } finally {
       setPurchasing(null);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await loadSubscription();
+      setShowRefresh(false);
+      Alert.alert('Updated!', 'Your coins and plan have been refreshed.');
+    } catch {
+      Alert.alert('Error', 'Could not refresh. Please try again.');
+    } finally {
+      setRefreshing(false);
     }
   };
 
@@ -208,6 +233,16 @@ export default function UpgradeScreen() {
               <Text style={styles.errorBannerDismiss}>Dismiss</Text>
             </TouchableOpacity>
           </View>
+        )}
+
+        {/* Refresh banner after Gumroad purchase */}
+        {showRefresh && !isNative && (
+          <TouchableOpacity style={styles.refreshBanner} onPress={handleRefresh} disabled={refreshing} activeOpacity={0.85}>
+            {refreshing
+              ? <ActivityIndicator size="small" color="#fff" />
+              : <Text style={styles.refreshBannerText}>✓  Paid? Tap to refresh your coins</Text>
+            }
+          </TouchableOpacity>
         )}
 
         {/* Credit packs */}
@@ -318,9 +353,8 @@ export default function UpgradeScreen() {
         <Text style={styles.disclaimer}>
           {isNative
             ? 'Payment processed securely via your app store account.'
-            : 'Payment processed securely via Stripe.'}{'\n'}
-          Subscriptions auto-renew unless cancelled before renewal.{'\n'}
-          Coins do not expire.
+            : 'Payment processed securely via Gumroad.'}{'\n'}
+          Coins do not expire. Pro Lifetime is a one-time purchase.
         </Text>
 
       </ScrollView>
@@ -405,6 +439,8 @@ function createStyles(c: ColorPalette) {
     packBtnTextWeb: { color: c.textTertiary },
     webOnlyLabel: { fontSize: 11, fontFamily: Typography.body, color: c.textTertiary },
 
+    refreshBanner: { backgroundColor: c.green, borderRadius: Radius.md, padding: 14, alignItems: 'center' },
+    refreshBannerText: { fontSize: 14, fontFamily: Typography.bodyMedium, color: '#fff' },
     errorBanner: { backgroundColor: c.redBg, borderRadius: Radius.md, borderWidth: 0.5, borderColor: c.redDim, padding: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
     errorBannerText: { flex: 1, fontSize: 13, fontFamily: Typography.body, color: c.red },
     errorBannerDismiss: { fontSize: 12, fontFamily: Typography.bodyMedium, color: c.red },

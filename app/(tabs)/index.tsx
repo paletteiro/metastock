@@ -165,7 +165,7 @@ export default function GenerateScreen() {
         : undefined;
       const results = await generateMetadata(pendingFiles, setProgress, batchId);
       await Promise.all(results.map(addResult));
-      if (!isPro) spendCredits(creditCost);
+      if (!isPro) spendCredits(creditCost); // optimistic local update; server already deducted
       clearPending();
       router.push('/history');
     } catch (e: any) {

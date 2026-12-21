@@ -23,6 +23,15 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors })
 
   try {
+    // Verify secret token in URL to prevent forged requests
+    const url = new URL(req.url)
+    const secret = url.searchParams.get('secret')
+    const expectedSecret = Deno.env.get('GUMROAD_WEBHOOK_SECRET')
+    if (!expectedSecret || secret !== expectedSecret) {
+      console.warn('[gumroad-webhook] Invalid or missing secret')
+      return json({ error: 'Unauthorized' }, 401)
+    }
+
     // Gumroad sends application/x-www-form-urlencoded
     const text = await req.text()
     const params = Object.fromEntries(new URLSearchParams(text))

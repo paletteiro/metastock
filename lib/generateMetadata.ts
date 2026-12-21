@@ -111,11 +111,12 @@ ${rules}`;
 async function callClaude(
   prompt: string,
   images: { data: string; mediaType: string }[],
-  model: 'haiku' | 'sonnet'
+  model: 'haiku' | 'sonnet',
+  fileType: string,
 ): Promise<string> {
   console.log('[generateMetadata] calling edge function with model:', model, `images: ${images.length}`);
   const { data, error } = await supabase.functions.invoke('generate-metadata', {
-    body: { prompt, images, model },
+    body: { prompt, images, model, fileType },
   });
 
   console.log('[generateMetadata] response:', { data, error });
@@ -170,7 +171,7 @@ export async function generateMetadata(
     }
 
     const prompt = buildPrompt(file, keywordCount, autoKeywords, releaseDetect, colorPalette, images.length, customInstruction);
-    const raw = await callClaude(prompt, images, model);
+    const raw = await callClaude(prompt, images, model, file.type);
     const parsed = parseResponse(raw);
 
     const resultId = uuid();

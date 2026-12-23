@@ -61,6 +61,7 @@ function AuthGate() {
     const onLoginScreen = segments[0] === 'login';
     const onOnboardingScreen = segments[0] === 'onboarding';
     const onPaymentSuccess = segments[0] === 'payment-success';
+    const onLandingScreen = segments[0] === 'landing';
 
     // Logged-in user on login screen → go to app
     if (session && onLoginScreen) {
@@ -74,9 +75,15 @@ function AuthGate() {
       return;
     }
 
-    // New user (no onboarding yet) → show onboarding first, regardless of login state
-    if (!hasSeenOnboarding && !onOnboardingScreen && !onLoginScreen && !onPaymentSuccess) {
-      router.replace('/onboarding');
+    // Logged-in user on landing → go to app
+    if (session && onLandingScreen) {
+      router.replace('/(tabs)');
+      return;
+    }
+
+    // New user (no onboarding yet) → show landing page first
+    if (!hasSeenOnboarding && !onOnboardingScreen && !onLoginScreen && !onPaymentSuccess && !onLandingScreen) {
+      router.replace('/landing');
       return;
     }
 
@@ -130,6 +137,7 @@ function RootLayoutInner() {
               animation: 'slide_from_right',
             }}
           >
+            <Stack.Screen name="landing" />
             <Stack.Screen name="login" />
             <Stack.Screen name="onboarding" />
             <Stack.Screen name="(tabs)" />

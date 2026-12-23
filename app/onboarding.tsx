@@ -1,11 +1,9 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   StyleSheet,
-  FlatList,
   TouchableOpacity,
-  useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
@@ -35,11 +33,9 @@ const SLIDES = [
 ];
 
 export default function OnboardingScreen() {
-  const { width } = useWindowDimensions();
   const { colors } = useTheme();
-  const styles = React.useMemo(() => createStyles(colors, width), [colors, width]);
+  const styles = React.useMemo(() => createStyles(colors), [colors]);
   const { setHasSeenOnboarding } = useSettingsStore();
-  const flatListRef = useRef<FlatList>(null);
   const [current, setCurrent] = useState(0);
 
   const finish = () => {
@@ -49,7 +45,6 @@ export default function OnboardingScreen() {
 
   const next = () => {
     if (current < SLIDES.length - 1) {
-      flatListRef.current?.scrollToIndex({ index: current + 1, animated: true });
       setCurrent(current + 1);
     } else {
       finish();
@@ -61,6 +56,8 @@ export default function OnboardingScreen() {
     : kind === 'green' ? colors.green
     : colors.amber;
 
+  const slide = SLIDES[current];
+
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       {/* Skip */}
@@ -68,29 +65,14 @@ export default function OnboardingScreen() {
         <Text style={styles.skipText}>Skip</Text>
       </TouchableOpacity>
 
-      {/* Slides */}
-      <FlatList
-        ref={flatListRef}
-        data={SLIDES}
-        keyExtractor={(_, i) => String(i)}
-        horizontal
-        pagingEnabled
-        showsHorizontalScrollIndicator={false}
-        scrollEnabled={false}
-        renderItem={({ item }) => (
-          <View style={styles.slide}>
-            <View style={[styles.iconRing, { borderColor: iconColor(item.iconColor) + '33' }]}>
-              <Text style={[styles.icon, { color: iconColor(item.iconColor) }]}>{item.icon}</Text>
-            </View>
-            <Text style={styles.title}>{item.title}</Text>
-            <Text style={styles.body}>{item.body}</Text>
-          </View>
-        )}
-        onMomentumScrollEnd={(e) => {
-          const idx = Math.round(e.nativeEvent.contentOffset.x / width);
-          setCurrent(idx);
-        }}
-      />
+      {/* Slide */}
+      <View style={styles.slide}>
+        <View style={[styles.iconRing, { borderColor: iconColor(slide.iconColor) + '33' }]}>
+          <Text style={[styles.icon, { color: iconColor(slide.iconColor) }]}>{slide.icon}</Text>
+        </View>
+        <Text style={styles.title}>{slide.title}</Text>
+        <Text style={styles.body}>{slide.body}</Text>
+      </View>
 
       {/* Dots + button */}
       <View style={styles.footer}>
@@ -113,7 +95,7 @@ export default function OnboardingScreen() {
   );
 }
 
-function createStyles(c: ColorPalette, width: number) {
+function createStyles(c: ColorPalette) {
   return StyleSheet.create({
     safe: { flex: 1, backgroundColor: c.bg },
 
@@ -121,7 +103,6 @@ function createStyles(c: ColorPalette, width: number) {
     skipText: { fontSize: 14, fontFamily: Typography.body, color: c.textTertiary },
 
     slide: {
-      width,
       flex: 1,
       paddingHorizontal: 36,
       justifyContent: 'center',

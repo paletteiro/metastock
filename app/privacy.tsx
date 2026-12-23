@@ -42,7 +42,7 @@ export default function PrivacyPolicyScreen() {
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <Text style={styles.updated}>Last updated: December 2, 2026</Text>
+        <Text style={styles.updated}>Last updated: December 23, 2026</Text>
 
         <P styles={styles}>
           MetaStock ("we", "us", or "our") is committed to protecting your privacy. This policy explains what data we collect, how we use it, and your rights.
@@ -54,7 +54,8 @@ export default function PrivacyPolicyScreen() {
           <Li styles={styles}>Media files: images and videos you upload for metadata generation. These are processed by AI and not stored permanently unless you explicitly save results.</Li>
           <Li styles={styles}>Generated metadata: titles, descriptions, keywords, and other metadata you generate and choose to save.</Li>
           <Li styles={styles}>Usage data: coin balance, subscription plan, app settings, and generation history.</Li>
-          <Li styles={styles}>Payment information: processed securely by Stripe (web) or Apple/Google (mobile). We do not store card details.</Li>
+          <Li styles={styles}>Payment information: processed securely by Gumroad (web) or Apple/Google (mobile). We do not store card details.</Li>
+          <Li styles={styles}>Cookies and similar tracking technologies used to operate the service and serve relevant advertising.</Li>
         </Section>
 
         <Section title="2. How We Use Your Data" styles={styles}>
@@ -66,17 +67,37 @@ export default function PrivacyPolicyScreen() {
           <Li styles={styles}>Send important service notifications (no marketing emails without consent).</Li>
         </Section>
 
-        <Section title="3. Third-Party Services" styles={styles}>
+        <Section title="3. Cookies" styles={styles}>
+          <P styles={styles}>
+            MetaStock uses cookies and similar technologies to operate the service, remember your preferences, and deliver relevant advertising.
+          </P>
+          <Li styles={styles}>Essential cookies: required for authentication and core app functionality.</Li>
+          <Li styles={styles}>Analytics cookies: help us understand how the app is used so we can improve it.</Li>
+          <Li styles={styles}>Advertising cookies: used by Google AdSense to serve ads based on your prior visits to this and other websites. You can opt out of personalised advertising at g.co/adsettings.</Li>
+          <P styles={styles}>You can control cookies through your browser settings. Disabling cookies may affect some features of the service.</P>
+        </Section>
+
+        <Section title="4. Advertising" styles={styles}>
+          <P styles={styles}>
+            We use Google AdSense to display advertisements on our website. Google AdSense uses cookies to serve ads based on your prior visits to our site and other sites on the internet.
+          </P>
+          <P styles={styles}>
+            Google's use of advertising cookies enables it and its partners to serve ads based on your visit to our site and/or other sites on the internet. You may opt out of personalised advertising by visiting Google's Ads Settings at g.co/adsettings. Third-party vendors, including Google, use cookies to serve ads based on a user's prior visits to our website.
+          </P>
+        </Section>
+
+        <Section title="5. Third-Party Services" styles={styles}>
           <P styles={styles}>MetaStock uses the following third-party services:</P>
           <Li styles={styles}>Supabase — database, authentication, and file storage (supabase.com)</Li>
           <Li styles={styles}>Anthropic Claude — AI model for metadata generation (anthropic.com)</Li>
-          <Li styles={styles}>Stripe — payment processing for web purchases (stripe.com)</Li>
+          <Li styles={styles}>Gumroad — payment processing for web purchases (gumroad.com)</Li>
           <Li styles={styles}>RevenueCat — in-app purchase management on iOS and Android (revenuecat.com)</Li>
           <Li styles={styles}>Google OAuth — sign-in authentication (google.com)</Li>
+          <Li styles={styles}>Google AdSense — advertising (google.com/adsense)</Li>
           <P styles={styles}>Each service has its own privacy policy. We encourage you to review them.</P>
         </Section>
 
-        <Section title="4. Data Storage & Security" styles={styles}>
+        <Section title="6. Data Storage & Security" styles={styles}>
           <P styles={styles}>
             Your data is stored on Supabase servers. Media thumbnails are stored in Supabase Storage and are only accessible to you. We use row-level security to ensure users can only access their own data.
           </P>
@@ -85,13 +106,13 @@ export default function PrivacyPolicyScreen() {
           </P>
         </Section>
 
-        <Section title="5. Data Retention" styles={styles}>
+        <Section title="7. Data Retention" styles={styles}>
           <P styles={styles}>
-            We retain your account data as long as your account is active. You can delete your history at any time from Settings → Data → Clear all history. To delete your account and all associated data, contact us at the email below.
+            We retain your account data as long as your account is active. You can delete your generation history at any time from Settings → Data → Clear all history. To delete your account and all associated data, go to Settings → Account → Delete Account, or contact us at the email below.
           </P>
         </Section>
 
-        <Section title="6. Your Rights" styles={styles}>
+        <Section title="8. Your Rights" styles={styles}>
           <P styles={styles}>You have the right to:</P>
           <Li styles={styles}>Access the personal data we hold about you.</Li>
           <Li styles={styles}>Request correction of inaccurate data.</Li>
@@ -99,19 +120,19 @@ export default function PrivacyPolicyScreen() {
           <Li styles={styles}>Withdraw consent at any time by deleting your account.</Li>
         </Section>
 
-        <Section title="7. Children's Privacy" styles={styles}>
+        <Section title="9. Children's Privacy" styles={styles}>
           <P styles={styles}>
             MetaStock is not intended for children under 13. We do not knowingly collect personal information from children under 13. If you believe a child has provided us with personal information, please contact us immediately.
           </P>
         </Section>
 
-        <Section title="8. Changes to This Policy" styles={styles}>
+        <Section title="10. Changes to This Policy" styles={styles}>
           <P styles={styles}>
             We may update this Privacy Policy from time to time. We will notify you of significant changes by updating the date at the top of this page. Continued use of the app after changes constitutes acceptance of the new policy.
           </P>
         </Section>
 
-        <Section title="9. Contact Us" styles={styles}>
+        <Section title="11. Contact Us" styles={styles}>
           <P styles={styles}>
             If you have questions or requests regarding your privacy, please contact us at:
           </P>
